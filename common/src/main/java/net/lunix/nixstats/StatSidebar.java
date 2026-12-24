@@ -3,7 +3,6 @@ package net.lunix.nixstats;
 import net.lunix.nixstats.screen.StatPickerScreen;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementProgress;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -433,7 +432,7 @@ public class StatSidebar {
         return new ItemStack(Items.SKELETON_SKULL);
     }
 
-    public static void renderHud(GuiGraphicsExtractor ext, DeltaTracker dt) {
+    public static void renderHud(GuiGraphicsExtractor ext) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
 

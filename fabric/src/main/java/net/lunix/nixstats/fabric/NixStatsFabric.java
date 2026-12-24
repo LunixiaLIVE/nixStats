@@ -8,7 +8,6 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.lunix.nixstats.NixStatsClient;
 import net.lunix.nixstats.StatSidebar;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 
@@ -31,8 +30,8 @@ public class NixStatsFabric implements ClientModInitializer {
         // Sidebar HUD
         HudElementRegistry.addLast(HUD_ID, new HudElement() {
             @Override
-            public void extractRenderState(GuiGraphicsExtractor ext, DeltaTracker dt) {
-                StatSidebar.renderHud(ext, dt);
+            public void extractRenderState(GuiGraphicsExtractor ext) {
+                StatSidebar.renderHud(ext);
             }
         });
 

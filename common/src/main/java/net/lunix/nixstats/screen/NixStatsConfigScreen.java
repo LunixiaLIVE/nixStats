@@ -5,6 +5,7 @@ import net.lunix.nixstats.StatEntry;
 import net.lunix.nixstats.StatNameMode;
 import net.lunix.nixstats.StatSidebar;
 import net.minecraft.client.Minecraft;
+import net.lunix.nixstats.mixin.GuiGraphicsExtractorAccessor;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -213,7 +214,8 @@ public class NixStatsConfigScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
         // Dim backdrop in real screen space (covers the whole screen, unscaled)
         g.fill(0, 0, this.width, this.height, 0xC0101010);
 
@@ -342,7 +344,16 @@ public class NixStatsConfigScreen extends Screen {
             StatSidebar.render(g, previewX, previewY, tempScale, tmp);
         }
 
-        super.extractRenderState(g, vMouseX, vMouseY, partialTick);
+        // Vanilla widgets read the mouse from g; give them the virtual position inside the scaled panel
+        GuiGraphicsExtractorAccessor mouse = (GuiGraphicsExtractorAccessor) g;
+        mouse.nixstats$setMouseX(vMouseX);
+        mouse.nixstats$setMouseY(vMouseY);
+        try {
+            super.extractRenderState(g);
+        } finally {
+            mouse.nixstats$setMouseX(mouseX);
+            mouse.nixstats$setMouseY(mouseY);
+        }
 
         g.pose().popMatrix();
     }

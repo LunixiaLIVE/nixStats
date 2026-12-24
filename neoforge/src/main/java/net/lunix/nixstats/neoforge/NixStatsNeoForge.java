@@ -10,7 +10,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
@@ -24,7 +24,7 @@ public class NixStatsNeoForge {
         NixStatsClient.loadConfig(net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get());
 
         // Mod-bus registration events
-        modBus.addListener(this::onRegisterGuiLayers);
+        modBus.addListener(this::onRegisterHudLayers);
         modBus.addListener(this::onRegisterKeyMappings);
 
         // Game-bus runtime events
@@ -32,8 +32,8 @@ public class NixStatsNeoForge {
         NeoForge.EVENT_BUS.addListener(this::onRegisterClientCommands);
     }
 
-    private void onRegisterGuiLayers(RegisterGuiLayersEvent event) {
-        event.registerAboveAll(HUD_ID, (ext, dt) -> StatSidebar.renderHud(ext, dt));
+    private void onRegisterHudLayers(RegisterHudLayersEvent event) {
+        event.registerAboveAll(HUD_ID, StatSidebar::renderHud);
     }
 
     private void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {

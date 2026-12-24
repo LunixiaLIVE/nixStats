@@ -309,7 +309,8 @@ public class StatPickerScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
         g.fill(0, 0, this.width, this.height, 0xC0101010);
         g.centeredText(font, title, this.width / 2, 4, 0xFFFFFF);
 
@@ -322,13 +323,13 @@ public class StatPickerScreen extends Screen {
         if (categoryIdx == 0) {
             g.centeredText(font, Component.literal("No item selection needed."),
                 this.width / 2, gridY + 10, 0xAAAAAA);
-            super.extractRenderState(g, mouseX, mouseY, partialTick);
+            super.extractRenderState(g);
             return;
         }
 
         if (isTextList()) {
             renderTextList(g, mouseX, mouseY);
-            super.extractRenderState(g, mouseX, mouseY, partialTick);
+            super.extractRenderState(g);
             return;
         }
 
@@ -363,7 +364,7 @@ public class StatPickerScreen extends Screen {
             g.fill(sbX, thumbY, sbX + 4, thumbY + thumbH, 0xFFAAAAAA);
         }
 
-        super.extractRenderState(g, mouseX, mouseY, partialTick);
+        super.extractRenderState(g);
 
         if (hoveredStack != null) {
             // The deferred form: its signature is the same on every 26.x line, where the immediate

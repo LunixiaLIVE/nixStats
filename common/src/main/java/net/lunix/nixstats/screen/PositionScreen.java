@@ -49,7 +49,8 @@ public class PositionScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
         g.fill(0, 0, this.width, 18, 0xA0000000);
         g.centeredText(font, Component.literal("Drag the frame to reposition  |  ESC to cancel"),
                 this.width / 2, 5, 0xFFFFFF);
@@ -63,7 +64,7 @@ public class PositionScreen extends Screen {
             g.fill(hudX, hudY, hudX + fw, hudY + fh, 0x30FFFFFF);
         }
 
-        super.extractRenderState(g, mouseX, mouseY, partialTick);
+        super.extractRenderState(g);
     }
 
     @Override
