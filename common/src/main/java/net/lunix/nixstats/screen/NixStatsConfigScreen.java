@@ -364,25 +364,25 @@ public class NixStatsConfigScreen extends Screen {
         MouseButtonEvent translated = new MouseButtonEvent(mouseX, mouseY, event.buttonInfo());
 
         // Compact color swatches: left-click = next preset, right-click = previous
-        if (!consumed && (event.button() == 0 || event.button() == 1)) {
+        if (!consumed && (event.isLeftMouse() || event.isRightMouse())) {
             for (int row = 0; row < 3; row++) {
                 int cellX = innerX + row * (innerW / 3);
                 int swX = cellX + font.width(COLOR_ROW_LABELS[row]) + 4;
                 int swY = colorRowsBaseY + 1;
                 if (mouseX >= swX && mouseX < swX + 12 && mouseY >= swY && mouseY < swY + 12) {
-                    cycleColor(row, event.button() == 0 ? 1 : -1);
+                    cycleColor(row, event.isLeftMouse() ? 1 : -1);
                     return true;
                 }
             }
         }
 
         // Up/down spinners (top settings row + threshold row)
-        if (!consumed && event.button() == 0) {
+        if (!consumed && event.isLeftMouse()) {
             if (spinnerRowClick(mouseX, mouseY, 0, 6, topSpinnersY)) return true;
             if (spinnerRowClick(mouseX, mouseY, 6, 4, botSpinnersY)) return true;
         }
 
-        if (!consumed && event.button() == 0) {
+        if (!consumed && event.isLeftMouse()) {
             // Stat row ↑↓× (manual hit-testing against visible rows)
             if (tempStats != null) {
                 int n = tempStats.size();

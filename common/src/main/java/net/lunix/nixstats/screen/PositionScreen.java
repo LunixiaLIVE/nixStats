@@ -69,7 +69,7 @@ public class PositionScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean consumed) {
-        if (!consumed && event.button() == 0) {
+        if (!consumed && event.isLeftMouse()) {
             NixStatsConfig cfg = NixStatsConfig.get();
             int fw = StatSidebar.computeFrameWPx(cfg, minecraft.font, minecraft, cfg.scale);
             int fh = Math.round(StatSidebar.frameH(cfg) * cfg.scale);
@@ -86,7 +86,7 @@ public class PositionScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
-        if (dragging && event.button() == 0) {
+        if (dragging && event.isLeftMouse()) {
             NixStatsConfig cfg = NixStatsConfig.get();
             int fw = StatSidebar.computeFrameWPx(cfg, minecraft.font, minecraft, cfg.scale);
             int fh = Math.round(StatSidebar.frameH(cfg) * cfg.scale);
@@ -99,7 +99,7 @@ public class PositionScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        if (event.button() == 0) dragging = false;
+        if (event.isLeftMouse()) dragging = false;
         return super.mouseReleased(event);
     }
 

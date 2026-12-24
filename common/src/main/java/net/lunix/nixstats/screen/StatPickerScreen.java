@@ -419,7 +419,7 @@ public class StatPickerScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean consumed) {
-        if (!consumed && event.button() == 0) {
+        if (!consumed && event.isLeftMouse()) {
             double mx = event.x(), my = event.y();
 
             if (isTextList()) {
