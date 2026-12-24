@@ -2,7 +2,7 @@ package net.lunix.nixstats;
 
 public class StatEntry {
 
-    // stat types: phantom | block_mined | item_used | item_crafted | item_broken
+    // stat types: phantom | blocks_mined_total | block_mined | item_used | item_crafted | item_broken
     //             item_picked_up | item_dropped | entity_killed | entity_killed_by | custom
     public String statType = "phantom";
     public String targetId = null;   // registry ID or custom stat ID; null for phantom
@@ -18,6 +18,11 @@ public class StatEntry {
 
     public static StatEntry phantom() {
         return new StatEntry("phantom", null, "Phantom");
+    }
+
+    /** Sum of the vanilla "Mined" stat over every block. No target: it covers them all. */
+    public static StatEntry blocksMinedTotal() {
+        return new StatEntry("blocks_mined_total", null, "Mined (total)");
     }
 
     /**

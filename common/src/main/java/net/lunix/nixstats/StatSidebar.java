@@ -11,6 +11,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stat;
+import net.minecraft.stats.StatFormatter;
 import net.minecraft.stats.Stats;
 import net.minecraft.stats.StatsCounter;
 import net.minecraft.world.item.ItemStack;
@@ -233,6 +234,7 @@ public class StatSidebar {
             ServerPlayer sp = srv.getPlayerList().getPlayer(mc.player.getUUID());
             if (sp != null) stats = sp.getStats();
         }
+        if ("blocks_mined_total".equals(entry.statType)) return blocksMinedTotal(stats);
         if (entry.targetId == null) return 0;
         Identifier loc = Identifier.tryParse(entry.targetId);
         if (loc == null) return 0;
@@ -281,6 +283,24 @@ public class StatSidebar {
         }
     }
 
+    private static int lastBlocksMinedTotal = 0;
+
+    /**
+     * Adds up Stats.BLOCK_MINED across all blocks. Iterating the stat type only visits stats
+     * that exist (blocks someone has mined or looked up), so it stays cheap. In singleplayer
+     * the integrated server can add a stat mid-loop; on that rare clash keep the last total.
+     */
+    private static int blocksMinedTotal(StatsCounter stats) {
+        try {
+            long sum = 0;
+            for (Stat<?> s : Stats.BLOCK_MINED) sum += stats.getValue(s);
+            lastBlocksMinedTotal = (int) Math.min(Integer.MAX_VALUE, sum);
+        } catch (RuntimeException e) {
+            // ConcurrentModificationException from the server thread: keep the previous value
+        }
+        return lastBlocksMinedTotal;
+    }
+
     public static String formatValue(StatEntry entry, int raw) {
         // Phantom timer is the mod's own countdown — keep the mm:ss display.
         if ("phantom".equals(entry.statType)) {
@@ -307,6 +327,8 @@ public class StatSidebar {
             int[] dt = Advancements.total(Minecraft.getInstance(), entry.targetId);
             return dt[0] + "/" + dt[1];
         }
+        // Total blocks mined: same number format as a single block's Mined stat.
+        if ("blocks_mined_total".equals(entry.statType)) return StatFormatter.DEFAULT.format(raw);
         // Everything else: delegate to Minecraft's own formatter for that stat, so counts,
         // distance, time and damage all render exactly like the vanilla stats screen.
         Stat<?> stat = resolveStat(entry);
@@ -392,6 +414,7 @@ public class StatSidebar {
 
     public static ItemStack getIcon(StatEntry entry) {
         if ("phantom".equals(entry.statType)) return new ItemStack(Items.PHANTOM_MEMBRANE);
+        if ("blocks_mined_total".equals(entry.statType)) return new ItemStack(Items.DIAMOND_PICKAXE);
         if ("advancement".equals(entry.statType)) {
             Minecraft mc = Minecraft.getInstance();
             AdvancementHolder h = Advancements.byId(mc, entry.targetId);

@@ -46,7 +46,7 @@ public class StatPickerScreen extends Screen {
         "advancement_individual"
     };
     private static final String[] CAT_LABELS = {
-        "Phantom Timer",
+        "Special",
         "General: Counts", "General: Distances", "General: Time",
         "Items: Mined", "Items: Used", "Items: Crafted",
         "Items: Broken", "Items: Picked Up", "Items: Dropped",
@@ -216,6 +216,10 @@ public class StatPickerScreen extends Screen {
                 callback.accept(StatEntry.phantom());
                 minecraft.setScreenAndShow(parent);
             }).bounds(this.width / 2 - 70, gridY + 10, 140, 20).build());
+            addRenderableWidget(Button.builder(Component.literal("Add Total Blocks Mined"), btn -> {
+                callback.accept(StatEntry.blocksMinedTotal());
+                minecraft.setScreenAndShow(parent);
+            }).bounds(this.width / 2 - 70, gridY + 34, 140, 20).build());
         }
 
         searchBox = new EditBox(this.font, gridX, searchY, gridW, 18, Component.literal("Search"));
