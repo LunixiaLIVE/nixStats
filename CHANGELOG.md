@@ -5,6 +5,41 @@ Client-side only.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/); versioning per [SemVer](https://semver.org/).
 
+## [1.4.4] — Unreleased
+
+### Added
+- Minecraft **26.4** support (Fabric + NeoForge).
+- Split config window: stat picker (left), config panel (middle), live preview (right). Clicking a stat in the picker adds it to the list.
+- Totals, summed from existing per-item stats (nothing new is counted or saved):
+  - Mined, Used, Crafted, Broken, Picked Up, Dropped — an "Add … (total)" button at the top of each Items category.
+  - Distance — top row of General: Distances.
+  - Killed By Mobs, Killed By Players, Non-Mob Deaths — top of Mobs: Killed By. The three add up to Deaths.
+- K/D ratios on the Special page:
+  - PVE K/D = Mob Kills ÷ deaths to mobs.
+  - PVP K/D = Player Kills ÷ deaths to players.
+  - Overall K/D = all kills ÷ all Deaths.
+  - Two decimals; with no deaths the value is the kill count.
+- Combo rows: the **+** button on a row adds more blocks/items/mobs/General stats of the same category. The value is their sum; the icon cycles through the members once a second; the label reads "first member +N".
+- Rename: the pencil button gives any row a custom name. Custom names show in every Names mode. An empty name goes back to the automatic one.
+- Session mode:
+  - A session starts on joining a world or server.
+  - Session value = current value minus the value at session start. Works for single stats, totals, combos and K/D.
+  - Per-row **H/T/S** button: follow the hotkey, always Total, always Session.
+  - New keybinds (unbound by default): **Total / Session view**, **Reset session**.
+  - The HUD title shows "(Session)" while the hotkey view is on Session.
+
+### Changed
+- The "+ Add Stat" button is gone; the picker pane replaces it.
+- The config window scales to fit both width and height. The preview shrinks to fit the space it has.
+- Picker page 1 is named **Special** and holds the Phantom Timer and the K/D ratios.
+
+### Notes
+- Session mode doesn't apply to the phantom timer, Time Since Death / Rest, or advancements.
+- A death is credited to a player or mob only if they hurt you shortly before you died. Other deaths (lava, falls, traps) count in Non-Mob Deaths and Overall K/D.
+
+### Requirements
+- **Java 25**, Minecraft 26.4.x. Client-side; Fabric also needs Fabric API. Minecraft 26.1–26.3 stay on nixStats 1.4.3.
+
 ## [1.4.3] — 2026-09-23
 
 Minecraft 26.3 support, shipped as one jar for every 26.x release so far.
