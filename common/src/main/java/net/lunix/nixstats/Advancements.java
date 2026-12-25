@@ -1,7 +1,5 @@
 package net.lunix.nixstats;
 
-import net.lunix.nixstats.mixin.ClientAdvancementsAccessor;
-import net.lunix.nixstats.mixin.DisplayInfoAccessor;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementNode;
 import net.minecraft.advancements.AdvancementProgress;
@@ -34,7 +32,7 @@ public final class Advancements {
     public static AdvancementTree clientTree(Minecraft mc) {
         if (mc.getConnection() == null) return null;
         ClientAdvancements ca = mc.getConnection().getAdvancements();
-        return ca != null ? ((ClientAdvancementsAccessor) ca).nixstats$getTree() : null;
+        return ca != null ? ca.tree() : null;
     }
 
     /**
@@ -86,7 +84,7 @@ public final class Advancements {
         if (mc.getConnection() == null) return null;
         ClientAdvancements ca = mc.getConnection().getAdvancements();
         if (ca == null) return null;
-        return ((ClientAdvancementsAccessor) ca).nixstats$getProgress().get(holder);
+        return ca.progress().get(holder);
     }
 
     public static boolean isDone(AdvancementProgress p) {
@@ -104,14 +102,14 @@ public final class Advancements {
 
         // Resolve the progress source once, so a big tree isn't re-scanned per advancement.
         ServerPlayer sp = null;
-        ClientAdvancementsAccessor acc = null;
+        Map<AdvancementHolder, AdvancementProgress> clientProgress = null;
         MinecraftServer srv = mc.getSingleplayerServer();
         if (srv != null && mc.player != null) {
             sp = srv.getPlayerList().getPlayer(mc.player.getUUID());
         }
         if (sp == null && mc.getConnection() != null) {
             ClientAdvancements ca = mc.getConnection().getAdvancements();
-            if (ca != null) acc = (ClientAdvancementsAccessor) ca;
+            if (ca != null) clientProgress = ca.progress();
         }
 
         int done = 0, tot = 0;
@@ -120,7 +118,7 @@ public final class Advancements {
             tot++;
             AdvancementProgress p = sp != null
                 ? sp.getAdvancements().getOrStartProgress(h)
-                : (acc != null ? acc.nixstats$getProgress().get(h) : null);
+                : (clientProgress != null ? clientProgress.get(h) : null);
             if (p != null && p.isDone()) done++;
         }
         return new int[]{done, tot};
@@ -146,18 +144,15 @@ public final class Advancements {
         return ItemStack.EMPTY;
     }
 
-    /**
-     * An advancement's icon as a fresh stack. Read through {@link DisplayInfoAccessor} because the
-     * getter was renamed in 26.3 ({@code getIcon()} -> {@code icon()}) while the field was not.
-     */
+    /** An advancement's icon as a fresh stack. */
     public static ItemStack icon(DisplayInfo display) {
-        return ((DisplayInfoAccessor) (Object) display).nixstats$getIcon().create();
+        return display.icon().create();
     }
 
     /** Advancement title as plain text, or the id if it somehow has no display. */
     public static String title(AdvancementHolder h) {
         return h.value().display()
-            .map(d -> ((DisplayInfoAccessor) (Object) d).nixstats$getTitle().getString())
+            .map(d -> d.title().getString())
             .orElse(h.id().toString());
     }
 

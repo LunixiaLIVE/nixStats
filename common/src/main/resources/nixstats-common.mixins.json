@@ -4,8 +4,6 @@
   "package": "net.lunix.nixstats.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "ClientAdvancementsAccessor",
-    "DisplayInfoAccessor",
     "GuiGraphicsExtractorAccessor"
   ],
   "injectors": {

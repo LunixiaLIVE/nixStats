@@ -4,7 +4,6 @@ import net.lunix.nixstats.NixStatsConfig;
 import net.lunix.nixstats.StatEntry;
 import net.lunix.nixstats.StatNameMode;
 import net.lunix.nixstats.StatSidebar;
-import net.minecraft.client.Minecraft;
 import net.lunix.nixstats.mixin.GuiGraphicsExtractorAccessor;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -16,6 +15,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public class NixStatsConfigScreen extends Screen {
@@ -73,9 +73,8 @@ public class NixStatsConfigScreen extends Screen {
     private int innerX, innerW;
 
     // Scale-to-fit: everything is laid out in a virtual canvas (layoutW x layoutH)
-    // then rendered through a uniform scale + offset so it always fits the screen.
+    // then rendered through a uniform scale so it always fits the screen.
     private float uiScale = 1f;
-    private float uiOffX = 0f, uiOffY = 0f;
     private int layoutW, layoutH;
 
     // Scroll state — instance fields so they survive rebuildWidgets()
@@ -97,8 +96,8 @@ public class NixStatsConfigScreen extends Screen {
     }
 
     // Real screen coords -> virtual (layout) coords
-    private double vx(double rx) { return (rx - uiOffX) / uiScale; }
-    private double vy(double ry) { return (ry - uiOffY) / uiScale; }
+    private double vx(double rx) { return rx / uiScale; }
+    private double vy(double ry) { return ry / uiScale; }
 
     @Override
     protected void init() {
@@ -132,8 +131,6 @@ public class NixStatsConfigScreen extends Screen {
         uiScale = Math.min(1f, Math.min((float) this.height / DESIGN_MIN_H, (float) this.width / DESIGN_MIN_W));
         layoutW = Math.round(this.width / uiScale);
         layoutH = Math.round(this.height / uiScale);
-        uiOffX = 0f;
-        uiOffY = 0f;
 
         // The config panel sits right of the picker, as wide as the room left for it allows
         int pickerX = MARGIN;
@@ -239,10 +236,14 @@ public class NixStatsConfigScreen extends Screen {
             tempLoaded = false;
             minecraft.setScreenAndShow(parent);
         }).bounds(bx + 110, buttonsY, 60, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Cancel"), btn -> {
-            tempLoaded = false;
-            minecraft.setScreenAndShow(parent);
-        }).bounds(bx + 180, buttonsY, 60, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Cancel"), btn -> onClose())
+            .bounds(bx + 180, buttonsY, 60, 20).build());
+    }
+
+    @Override
+    public void onClose() {
+        tempLoaded = false;
+        minecraft.setScreenAndShow(parent);
     }
 
     @Override
@@ -256,14 +257,13 @@ public class NixStatsConfigScreen extends Screen {
         int vMouseY = (int) vy(mouseY);
 
         g.pose().pushMatrix();
-        g.pose().translate(uiOffX, uiOffY);
         g.pose().scale(uiScale, uiScale);
 
         g.centeredText(font, title, panelX + panelW / 2, 4, 0xFFFFFF);
 
         // Main box
         g.fill(panelX - 1, boxTop - 1, panelX + panelW + 1, boxBottom + 1, 0xFF555555);
-        g.fill(panelX,     boxTop,     panelX + panelW,     boxBottom,     0xFF1E1E1E);
+        g.fill(panelX, boxTop, panelX + panelW, boxBottom, 0xFF1E1E1E);
 
         // Top settings row — the six sizing spinners (Scale / Text / IGap / LPad / VPad / ECol)
         drawSpinnerRow(g, 0, 6, topSpinnersY, vMouseX, vMouseY);
@@ -296,7 +296,6 @@ public class NixStatsConfigScreen extends Screen {
         // Stat rows — only the visible slice, rendered as manual fake buttons
         NixStatsConfig tmp = buildTempConfig();
         if (tempStats != null && !tempStats.isEmpty()) {
-            Minecraft mc = Minecraft.getInstance();
             int n = tempStats.size();
 
             for (int rel = 0; rel < visibleStatRows; rel++) {
@@ -310,49 +309,37 @@ public class NixStatsConfigScreen extends Screen {
                     g.fill(innerX - 2, rowY - 1, innerX + innerW + 2, rowY + 15, 0x5055FF55);
 
                 // ↑ fake button
-                boolean upHov = vMouseX >= innerX && vMouseX < innerX + 14
-                             && vMouseY >= rowY  && vMouseY < rowY + 14;
+                boolean upHov = vMouseX >= innerX && vMouseX < innerX + 14 && vMouseY >= rowY && vMouseY < rowY + 14;
                 g.fill(innerX, rowY, innerX + 14, rowY + 14, upHov ? 0xFF666666 : 0xFF3A3A3A);
                 drawUpArrow(g, innerX + 7, rowY + 7, i > 0 ? 0xFFFFFFFF : 0xFF555555);
 
                 // ↓ fake button
-                boolean downHov = vMouseX >= innerX + 16 && vMouseX < innerX + 30
-                               && vMouseY >= rowY      && vMouseY < rowY + 14;
+                boolean downHov = vMouseX >= innerX + 16 && vMouseX < innerX + 30 && vMouseY >= rowY && vMouseY < rowY + 14;
                 g.fill(innerX + 16, rowY, innerX + 30, rowY + 14, downHov ? 0xFF666666 : 0xFF3A3A3A);
                 drawDownArrow(g, innerX + 23, rowY + 7, i < n - 1 ? 0xFFFFFFFF : 0xFF555555);
 
                 // × fake button
-                boolean xHov = vMouseX >= innerX + innerW - 14 && vMouseX < innerX + innerW
-                            && vMouseY >= rowY             && vMouseY < rowY + 14;
-                g.fill(innerX + innerW - 14, rowY, innerX + innerW, rowY + 14,
-                        xHov ? 0xFF883333 : 0xFF3A3A3A);
+                boolean xHov = vMouseX >= innerX + innerW - 14 && vMouseX < innerX + innerW && vMouseY >= rowY && vMouseY < rowY + 14;
+                g.fill(innerX + innerW - 14, rowY, innerX + innerW, rowY + 14, xHov ? 0xFF883333 : 0xFF3A3A3A);
                 drawX(g, innerX + innerW - 7, rowY + 7, 0xFFFF5555);
 
                 // H/T/S fake button: follow the session Hotkey, always Total, always Session
                 if (entry.supportsSession()) {
-                    boolean modeHov = vMouseX >= innerX + innerW - 62 && vMouseX < innerX + innerW - 48
-                                   && vMouseY >= rowY              && vMouseY < rowY + 14;
-                    g.fill(innerX + innerW - 62, rowY, innerX + innerW - 48, rowY + 14,
-                            modeHov ? 0xFF555577 : 0xFF3A3A3A);
-                    String letter = StatEntry.MODE_TOTAL.equals(entry.mode) ? "T"
-                                  : StatEntry.MODE_SESSION.equals(entry.mode) ? "S" : "H";
-                    g.centeredText(font, Component.literal(letter), innerX + innerW - 55, rowY + 3,
-                            "H".equals(letter) ? 0xFFAAAAAA : 0xFF55FFFF);
+                    boolean modeHov = vMouseX >= innerX + innerW - 62 && vMouseX < innerX + innerW - 48 && vMouseY >= rowY && vMouseY < rowY + 14;
+                    g.fill(innerX + innerW - 62, rowY, innerX + innerW - 48, rowY + 14, modeHov ? 0xFF555577 : 0xFF3A3A3A);
+                    String letter = StatEntry.MODE_TOTAL.equals(entry.mode) ? "T" : StatEntry.MODE_SESSION.equals(entry.mode) ? "S" : "H";
+                    g.centeredText(font, Component.literal(letter), innerX + innerW - 55, rowY + 3, "H".equals(letter) ? 0xFFAAAAAA : 0xFF55FFFF);
                 }
 
                 // ✎ fake button (rename)
-                boolean penHov = vMouseX >= innerX + innerW - 46 && vMouseX < innerX + innerW - 32
-                              && vMouseY >= rowY              && vMouseY < rowY + 14;
-                g.fill(innerX + innerW - 46, rowY, innerX + innerW - 32, rowY + 14,
-                        penHov ? 0xFF666633 : 0xFF3A3A3A);
+                boolean penHov = vMouseX >= innerX + innerW - 46 && vMouseX < innerX + innerW - 32 && vMouseY >= rowY && vMouseY < rowY + 14;
+                g.fill(innerX + innerW - 46, rowY, innerX + innerW - 32, rowY + 14, penHov ? 0xFF666633 : 0xFF3A3A3A);
                 drawPencil(g, innerX + innerW - 39, rowY + 7);
 
                 // + fake button (combine more of the same kind) — only where combining makes sense
                 if (StatEntry.canCombine(entry)) {
-                    boolean plusHov = vMouseX >= innerX + innerW - 30 && vMouseX < innerX + innerW - 16
-                                   && vMouseY >= rowY              && vMouseY < rowY + 14;
-                    g.fill(innerX + innerW - 30, rowY, innerX + innerW - 16, rowY + 14,
-                            plusHov ? 0xFF336633 : 0xFF3A3A3A);
+                    boolean plusHov = vMouseX >= innerX + innerW - 30 && vMouseX < innerX + innerW - 16 && vMouseY >= rowY && vMouseY < rowY + 14;
+                    g.fill(innerX + innerW - 30, rowY, innerX + innerW - 16, rowY + 14, plusHov ? 0xFF336633 : 0xFF3A3A3A);
                     drawPlus(g, innerX + innerW - 23, rowY + 7, 0xFF55FF55);
                 }
 
@@ -371,7 +358,7 @@ public class NixStatsConfigScreen extends Screen {
                 if (i == renamingIndex && renameBox != null) continue;
 
                 // Value (right-aligned, before H/T/S, ✎, + and ×)
-                int rawValue = StatSidebar.readStatValue(entry, mc);
+                int rawValue = StatSidebar.readStatValue(entry, minecraft);
                 String valStr = StatSidebar.formatValue(entry, rawValue);
                 int valColor  = StatSidebar.getValueColor(entry, rawValue, tmp);
                 int valW = font.width(valStr);
@@ -398,8 +385,8 @@ public class NixStatsConfigScreen extends Screen {
         }
 
         // Thin separator lines around scroll area
-        g.fill(innerX - 2, statsScrollTop - 1,    innerX + innerW + 2, statsScrollTop,     0xFF444444);
-        g.fill(innerX - 2, statsScrollBottom,      innerX + innerW + 2, statsScrollBottom + 1, 0xFF444444);
+        g.fill(innerX - 2, statsScrollTop - 1, innerX + innerW + 2, statsScrollTop, 0xFF444444);
+        g.fill(innerX - 2, statsScrollBottom, innerX + innerW + 2, statsScrollBottom + 1, 0xFF444444);
 
         // The picker pane, left
         ItemStack hoveredItem = picker.render(g, vMouseX, vMouseY);
@@ -493,18 +480,14 @@ public class NixStatsConfigScreen extends Screen {
                     if (mouseY >= rowY && mouseY < rowY + 14) {
                         if (mouseX >= innerX && mouseX < innerX + 14) {
                             if (i > 0) {
-                                StatEntry tmp = tempStats.remove(i);
-                                tempStats.add(i - 1, tmp);
-                                statsScrollOffset = Math.max(0, Math.min(
-                                        Math.max(0, tempStats.size() - visibleStatRows), statsScrollOffset));
+                                Collections.swap(tempStats, i, i - 1);
                                 rebuildWidgets();
                             }
                             return true;
                         }
                         if (mouseX >= innerX + 16 && mouseX < innerX + 30) {
                             if (i < n - 1) {
-                                StatEntry tmp = tempStats.remove(i);
-                                tempStats.add(i + 1, tmp);
+                                Collections.swap(tempStats, i, i + 1);
                                 rebuildWidgets();
                             }
                             return true;
@@ -537,9 +520,7 @@ public class NixStatsConfigScreen extends Screen {
                         if (mouseX >= innerX + innerW - 14 && mouseX < innerX + innerW) {
                             StatEntry removed = tempStats.remove(i);
                             if (removed == picker.combo()) picker.endCombo();
-                            statsScrollOffset = Math.max(0, Math.min(
-                                    Math.max(0, tempStats.size() - visibleStatRows), statsScrollOffset));
-                            rebuildWidgets();
+                            rebuildWidgets();   // init() re-clamps the scroll position
                             return true;
                         }
                     }
@@ -609,8 +590,7 @@ public class NixStatsConfigScreen extends Screen {
         int n = tempStats != null ? tempStats.size() : 0;
         int maxScroll = Math.max(0, n - visibleStatRows);
         if (maxScroll > 0) {
-            statsScrollOffset = Math.max(0, Math.min(maxScroll,
-                    statsScrollOffset - (int) Math.signum(scrollY)));
+            statsScrollOffset = Math.max(0, Math.min(maxScroll, statsScrollOffset - (int) Math.signum(scrollY)));
             return true;
         }
         return super.mouseScrolled(vx(mx), vy(my), scrollX, scrollY);
@@ -641,15 +621,14 @@ public class NixStatsConfigScreen extends Screen {
         for (int c = 0; c < n; c++) {
             int id = startId + c;
             int cellX = innerX + c * cellW;
-            int ax = cellX;   // arrows on the LEFT, value to their right
             g.text(font, Component.literal(SPIN_LABELS[id]), cellX, rowY, 0xFFCCCCCC);
-            boolean upHov = vmx >= ax && vmx < ax + 9 && vmy >= ctrlY - 1 && vmy < ctrlY + 7;
-            boolean dnHov = vmx >= ax && vmx < ax + 9 && vmy >= ctrlY + 7 && vmy < ctrlY + 15;
-            g.fill(ax, ctrlY - 1, ax + 9, ctrlY + 7,  upHov ? 0xFF666666 : 0xFF3A3A3A);
-            g.fill(ax, ctrlY + 7, ax + 9, ctrlY + 15, dnHov ? 0xFF666666 : 0xFF3A3A3A);
-            drawUpArrow(g, ax + 4, ctrlY + 3, 0xFFFFFFFF);
-            drawDownArrow(g, ax + 4, ctrlY + 11, 0xFFFFFFFF);
-            g.text(font, Component.literal(spinValue(id)), ax + 13, ctrlY + 1, 0xFFFFFFFF);
+            boolean upHov = vmx >= cellX && vmx < cellX + 9 && vmy >= ctrlY - 1 && vmy < ctrlY + 7;
+            boolean dnHov = vmx >= cellX && vmx < cellX + 9 && vmy >= ctrlY + 7 && vmy < ctrlY + 15;
+            g.fill(cellX, ctrlY - 1, cellX + 9, ctrlY + 7,  upHov ? 0xFF666666 : 0xFF3A3A3A);
+            g.fill(cellX, ctrlY + 7, cellX + 9, ctrlY + 15, dnHov ? 0xFF666666 : 0xFF3A3A3A);
+            drawUpArrow(g, cellX + 4, ctrlY + 3, 0xFFFFFFFF);
+            drawDownArrow(g, cellX + 4, ctrlY + 11, 0xFFFFFFFF);
+            g.text(font, Component.literal(spinValue(id)), cellX + 13, ctrlY + 1, 0xFFFFFFFF);
         }
     }
 
@@ -657,8 +636,8 @@ public class NixStatsConfigScreen extends Screen {
         int cellW = innerW / n;
         int ctrlY = rowY + 10;
         for (int c = 0; c < n; c++) {
-            int ax = innerX + c * cellW;
-            if (mx >= ax && mx < ax + 9) {
+            int cellX = innerX + c * cellW;
+            if (mx >= cellX && mx < cellX + 9) {
                 if (my >= ctrlY - 1 && my < ctrlY + 7)  { spinAdjust(startId + c, 1);  return true; }
                 if (my >= ctrlY + 7 && my < ctrlY + 15) { spinAdjust(startId + c, -1); return true; }
             }
@@ -683,13 +662,13 @@ public class NixStatsConfigScreen extends Screen {
 
     private void spinAdjust(int id, int dir) {
         switch (id) {
-            case 0 -> tempScale        = clampF(Math.round((tempScale + dir * 0.1f) * 10) / 10f, 0.1f, 3.0f);
-            case 1 -> tempTextScale    = clampF(Math.round((tempTextScale + dir * 0.1f) * 10) / 10f, 0.5f, 2.0f);
-            case 2 -> tempIconGap         = (int) clampF(tempIconGap  + dir, 0, 20);
-            case 3 -> tempLabelPad        = (int) clampF(tempLabelPad + dir, 0, 20);
-            case 4 -> tempValuePad        = (int) clampF(tempValuePad + dir, 0, 20);
-            case 5 -> tempEmptyLabelWidth = (int) clampF(tempEmptyLabelWidth + dir, 0, 20);
-            case 6 -> tempSyncInterval    = (int) clampF(tempSyncInterval + dir, 1, 60);
+            case 0 -> tempScale             = clampF(Math.round((tempScale + dir * 0.1f) * 10) / 10f, 0.1f, 3.0f);
+            case 1 -> tempTextScale         = clampF(Math.round((tempTextScale + dir * 0.1f) * 10) / 10f, 0.5f, 2.0f);
+            case 2 -> tempIconGap           = (int) clampF(tempIconGap  + dir, 0, 20);
+            case 3 -> tempLabelPad          = (int) clampF(tempLabelPad + dir, 0, 20);
+            case 4 -> tempValuePad          = (int) clampF(tempValuePad + dir, 0, 20);
+            case 5 -> tempEmptyLabelWidth   = (int) clampF(tempEmptyLabelWidth + dir, 0, 20);
+            case 6 -> tempSyncInterval      = (int) clampF(tempSyncInterval + dir, 1, 60);
             case 7 -> tempThresholdWarning  = clampF(Math.round((tempThresholdWarning + dir * 0.05f) * 20) / 20f, 0f, 1f);
             case 8 -> tempThresholdCritical = clampF(Math.round((tempThresholdCritical + dir * 0.05f) * 20) / 20f, 0f, 1f);
             case 9 -> tempHudOpacity        = clampF(Math.round((tempHudOpacity + dir * 0.05f) * 20) / 20f, 0f, 1f);
@@ -725,25 +704,11 @@ public class NixStatsConfigScreen extends Screen {
         }
     }
 
+    /** Save: the draft into the real config. The rows are copied so edits after Save can't leak in. */
     private void applyToConfig() {
         NixStatsConfig cfg = NixStatsConfig.get();
-        cfg.sidebarTitle       = tempTitle != null ? tempTitle : "nixStats";
-        cfg.scale              = tempScale;
-        cfg.textScale          = tempTextScale;
-        cfg.iconGap            = tempIconGap;
-        cfg.labelPad           = tempLabelPad;
-        cfg.valuePad           = tempValuePad;
-        cfg.emptyLabelWidth    = tempEmptyLabelWidth;
-        cfg.abbreviateValues   = tempAbbreviateValues;
-        cfg.syncInterval       = tempSyncInterval;
-        cfg.colorRested        = tempColorRested;
-        cfg.colorWarning       = tempColorWarning;
-        cfg.colorCritical      = tempColorCritical;
-        cfg.thresholdWarning   = tempThresholdWarning;
-        cfg.thresholdCritical  = tempThresholdCritical;
-        cfg.hudOpacity         = tempHudOpacity;
-        cfg.statNameMode       = tempStatNameMode;
-        cfg.stats              = deepCopy(tempStats);
+        copyDraftInto(cfg);
+        cfg.stats = deepCopy(tempStats);
     }
 
     private static Component valuesButtonLabel() {
@@ -754,27 +719,33 @@ public class NixStatsConfigScreen extends Screen {
         return Component.literal(tempStatNameMode.caption());
     }
 
+    /** The live preview's config, built every frame. It shares the draft's rows (the HUD only reads them). */
     private NixStatsConfig buildTempConfig() {
         NixStatsConfig tmp = new NixStatsConfig();
-        tmp.sidebarTitle      = tempTitle != null ? tempTitle : "nixStats";
-        tmp.scale             = tempScale;
-        tmp.textScale         = tempTextScale;
-        tmp.iconGap           = tempIconGap;
-        tmp.labelPad          = tempLabelPad;
-        tmp.valuePad          = tempValuePad;
-        tmp.emptyLabelWidth   = tempEmptyLabelWidth;
-        tmp.abbreviateValues  = tempAbbreviateValues;
-        tmp.syncInterval      = tempSyncInterval;
-        tmp.colorRested       = tempColorRested;
-        tmp.colorWarning      = tempColorWarning;
-        tmp.colorCritical     = tempColorCritical;
-        tmp.thresholdWarning  = tempThresholdWarning;
-        tmp.thresholdCritical = tempThresholdCritical;
-        tmp.hudOpacity        = tempHudOpacity;
-        tmp.statNameMode      = tempStatNameMode;
-        tmp.sessionView       = NixStatsConfig.get().sessionView;   // set by hotkey, not on this screen
-        tmp.stats             = deepCopy(tempStats);
+        copyDraftInto(tmp);
+        tmp.sessionView = NixStatsConfig.get().sessionView;   // set by hotkey, not on this screen
+        tmp.stats       = tempStats != null ? tempStats : new ArrayList<>();
         return tmp;
+    }
+
+    /** Every setting this screen edits, except the rows. A new setting only needs adding here. */
+    private static void copyDraftInto(NixStatsConfig c) {
+        c.sidebarTitle      = tempTitle != null ? tempTitle : "nixStats";
+        c.scale             = tempScale;
+        c.textScale         = tempTextScale;
+        c.iconGap           = tempIconGap;
+        c.labelPad          = tempLabelPad;
+        c.valuePad          = tempValuePad;
+        c.emptyLabelWidth   = tempEmptyLabelWidth;
+        c.abbreviateValues  = tempAbbreviateValues;
+        c.syncInterval      = tempSyncInterval;
+        c.colorRested       = tempColorRested;
+        c.colorWarning      = tempColorWarning;
+        c.colorCritical     = tempColorCritical;
+        c.thresholdWarning  = tempThresholdWarning;
+        c.thresholdCritical = tempThresholdCritical;
+        c.hudOpacity        = tempHudOpacity;
+        c.statNameMode      = tempStatNameMode;
     }
 
     private static List<StatEntry> deepCopy(List<StatEntry> src) {
@@ -790,13 +761,11 @@ public class NixStatsConfigScreen extends Screen {
         return -1;
     }
 
+    /** The label cut to fit maxPx, ending in ".." when it had to be shortened. */
     private String truncateLabel(String label, int maxPx) {
         if (label == null || maxPx <= 0) return "";
         if (font.width(label) <= maxPx) return label;
-        String t = label;
-        while (!t.isEmpty() && font.width(t + "..") > maxPx)
-            t = t.substring(0, t.length() - 1);
-        return t + "..";
+        return font.plainSubstrByWidth(label, maxPx - font.width("..")) + "..";
     }
 
     @Override
