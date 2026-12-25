@@ -3,11 +3,11 @@ package net.lunix.nixstats.screen;
 import net.lunix.nixstats.Advancements;
 import net.lunix.nixstats.StatEntry;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -29,13 +29,27 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-public class StatPickerScreen extends Screen {
+/**
+ * The stat picker, as the left pane of the config screen. Cycle the categories with the
+ * arrows, search, and click a stat to add it to the list on the right.
+ *
+ * <p>Combo mode, started from a row's "+" button: the pane locks to that row's category and
+ * each click adds or removes a member of the row, until Done.
+ *
+ * <p>The pane isn't a widget. The config screen lays it out in {@link #init}, adds the
+ * pane's buttons and search box as its own widgets, and passes on drawing, clicks and
+ * scrolling. Everything is in the screen's layout coordinates.
+ */
+final class StatPickerPane {
 
     private static final int COLS       = 9;
     private static final int CELL_SIZE  = 18;
     private static final int CAT_BAR_H  = 20;
     private static final int TEXT_ROW_H = 13;
     private static final int ADV_INDENT = 10;   // indent of advancements under a namespace header
+
+    /** Width the pane needs: the 9-column grid, its scrollbar, and a little padding. */
+    static final int WIDTH = COLS * CELL_SIZE + 16;
 
     // Internal type keys — General sub-types use "general_*" here but store "custom" in StatEntry
     private static final String[] STAT_TYPES = {
@@ -55,15 +69,15 @@ public class StatPickerScreen extends Screen {
         "Advancements"
     };
 
-    // Stat type helpers — used by both the picker and the sidebar formatter
-    public static boolean isTimeStat(String id) {
+    // Stat type helpers
+    static boolean isTimeStat(String id) {
         String path = stripNamespace(id);
         return path.endsWith("_time") || path.startsWith("time_");
     }
-    public static boolean isDistanceStat(String id) {
+    static boolean isDistanceStat(String id) {
         return stripNamespace(id).endsWith("_one_cm");
     }
-    public static boolean isCountStat(String id) {
+    static boolean isCountStat(String id) {
         return !isTimeStat(id) && !isDistanceStat(id);
     }
     private static String stripNamespace(String id) {
@@ -96,43 +110,59 @@ public class StatPickerScreen extends Screen {
         return result.toArray(new String[0][]);
     }
 
-    private final Screen              parent;
-    private final Consumer<StatEntry> callback;
-    // Combo mode: set when opened from a stat's "+" button. The picker then stays on that
-    // stat's category, and each click adds or removes a member of this entry until Done.
-    private final StatEntry           combo;
+    private final Font                font;
+    private final Consumer<StatEntry> onPick;    // a stat was clicked in add mode
+    private final Runnable            rebuild;   // the host's rebuildWidgets(): the pane's buttons depend on its state
 
-    private int categoryIdx = 0;
+    // Combo mode: the row being added to, or null in add mode
+    private StatEntry combo;
 
-    private EditBox         searchBox;
+    private int    categoryIdx = 0;
+    private String search      = "";             // kept here so it survives the host rebuilding widgets
+
     private List<ItemStack> displayedItems       = new ArrayList<>();
     private List<String[]>  displayedCustomStats = new ArrayList<>();
 
+    private int paneX, paneY, paneW, paneH;
     private int gridX, gridY, gridW, gridH;
     private int visibleRows;
     private int scrollOffset = 0;
-
-    private int catBarY, searchY;
+    private int catBarY;
 
     private Set<Item> craftableItemsCache = null;
 
     // Namespaces expanded in the advancements tree (empty = everything collapsed by default).
     private final Set<String> expandedAdv = new HashSet<>();
 
-    public StatPickerScreen(Screen parent, Consumer<StatEntry> callback) {
-        super(Component.literal("Add Stat"));
-        this.parent   = parent;
-        this.callback = callback;
-        this.combo    = null;
+    StatPickerPane(Font font, Consumer<StatEntry> onPick, Runnable rebuild) {
+        this.font    = font;
+        this.onPick  = onPick;
+        this.rebuild = rebuild;
     }
 
-    /** Combo mode: edits {@code combo} in place, adding or removing one target per click. */
-    public StatPickerScreen(Screen parent, StatEntry combo) {
-        super(Component.literal("Combo: click to add or remove"));
-        this.parent      = parent;
-        this.callback    = null;
-        this.combo       = combo;
-        this.categoryIdx = categoryFor(combo);
+    // ── Combo mode ─────────────────────────────────────────────────────────
+
+    /** Switch to combo mode for {@code entry}: lock to its category; clicks add or remove members. */
+    void startCombo(StatEntry entry) {
+        combo        = entry;
+        categoryIdx  = categoryFor(entry);
+        scrollOffset = 0;
+        search       = "";
+        rebuild.run();
+    }
+
+    /** Back to add mode, on the same category. */
+    void endCombo() {
+        if (combo == null) return;
+        combo        = null;
+        scrollOffset = 0;
+        search       = "";
+        rebuild.run();
+    }
+
+    /** The row being combined, or null in add mode. */
+    StatEntry combo() {
+        return combo;
     }
 
     /** The picker category an entry's targets come from. */
@@ -177,6 +207,8 @@ public class StatPickerScreen extends Screen {
     private boolean isComboMember(String target) {
         return combo != null && combo.allTargets().contains(target);
     }
+
+    // ── Categories ─────────────────────────────────────────────────────────
 
     /**
      * Totals offered at the top of a grid category, as {@code StatEntry.TOTAL_*} keys. The
@@ -256,79 +288,92 @@ public class StatPickerScreen extends Screen {
         return rows;
     }
 
-    @Override
-    protected void init() {
+    // ── Layout ─────────────────────────────────────────────────────────────
+
+    boolean contains(double mx, double my) {
+        return mx >= paneX && mx < paneX + paneW && my >= paneY && my < paneY + paneH;
+    }
+
+    /** Lay the pane out in its rectangle and add its buttons and search box. Call from the host's init(). */
+    void init(int x, int y, int w, int h, Consumer<AbstractWidget> add) {
+        paneX = x;
+        paneY = y;
+        paneW = w;
+        paneH = h;
+
         gridW = COLS * CELL_SIZE;
-        gridX = (this.width - gridW) / 2;
+        gridX = x + (w - gridW - 6) / 2;          // centred, leaving room for the scrollbar on the right
 
-        catBarY = 14;
-        searchY = catBarY + CAT_BAR_H + 4;
-        gridY   = searchY + 18 + 4;
-
-        // A grid category's totals sit at its top, one button each; the grid moves down under them.
-        if (combo == null && !isTextList()) {
-            for (String what : totalsFor(STAT_TYPES[categoryIdx])) {
-                addRenderableWidget(Button.builder(Component.literal("Add " + StatEntry.total(what).label), btn -> {
-                    callback.accept(StatEntry.total(what));
-                    minecraft.setScreenAndShow(parent);
-                }).bounds(gridX, gridY, gridW, 20).build());
-                gridY += 24;
-            }
-        }
-
-        gridH       = this.height - gridY - 30;
-        visibleRows = Math.max(1, gridH / CELL_SIZE);
+        catBarY     = y + 4;
+        int searchY = catBarY + CAT_BAR_H + 4;
+        gridY       = searchY + 18 + 4;
+        int bottom  = y + h - 4;
 
         if (combo == null) {
-        addRenderableWidget(Button.builder(Component.literal("<"), btn -> {
-            categoryIdx = (categoryIdx + STAT_TYPES.length - 1) % STAT_TYPES.length;
-            scrollOffset = 0;
-            if (searchBox != null) searchBox.setValue("");
-            rebuildWidgets();
-        }).bounds(gridX, catBarY, 20, CAT_BAR_H).build());
+            add.accept(Button.builder(Component.literal("<"), btn -> {
+                categoryIdx = (categoryIdx + STAT_TYPES.length - 1) % STAT_TYPES.length;
+                scrollOffset = 0;
+                search = "";
+                rebuild.run();
+            }).bounds(gridX, catBarY, 20, CAT_BAR_H).build());
 
-        addRenderableWidget(Button.builder(Component.literal(">"), btn -> {
-            categoryIdx = (categoryIdx + 1) % STAT_TYPES.length;
-            scrollOffset = 0;
-            if (searchBox != null) searchBox.setValue("");
-            rebuildWidgets();
-        }).bounds(gridX + gridW - 20, catBarY, 20, CAT_BAR_H).build());
-        }
+            add.accept(Button.builder(Component.literal(">"), btn -> {
+                categoryIdx = (categoryIdx + 1) % STAT_TYPES.length;
+                scrollOffset = 0;
+                search = "";
+                rebuild.run();
+            }).bounds(gridX + gridW - 20, catBarY, 20, CAT_BAR_H).build());
 
-        if (categoryIdx == 0) {
-            addRenderableWidget(Button.builder(Component.literal("Add Phantom Timer"), btn -> {
-                callback.accept(StatEntry.phantom());
-                minecraft.setScreenAndShow(parent);
-            }).bounds(this.width / 2 - 70, gridY + 10, 140, 20).build());
-            // K/D ratios: worked out from kills and deaths, so there's no item to pick.
-            int kdY = gridY + 34;
-            for (String what : List.of(StatEntry.TOTAL_KD_PVE, StatEntry.TOTAL_KD_PVP, StatEntry.TOTAL_KD_ALL)) {
-                addRenderableWidget(Button.builder(Component.literal("Add " + StatEntry.total(what).label), btn -> {
-                    callback.accept(StatEntry.total(what));
-                    minecraft.setScreenAndShow(parent);
-                }).bounds(this.width / 2 - 70, kdY, 140, 20).build());
-                kdY += 24;
+            // A grid category's totals sit at its top, one button each; the grid moves down under them.
+            if (!isTextList()) {
+                for (String what : totalsFor(STAT_TYPES[categoryIdx])) {
+                    add.accept(Button.builder(Component.literal("Add " + StatEntry.total(what).label),
+                            btn -> onPick.accept(StatEntry.total(what))
+                    ).bounds(gridX, gridY, gridW, 20).build());
+                    gridY += 24;
+                }
             }
+
+            if (categoryIdx == 0) {
+                int bx = gridX + (gridW - 140) / 2;
+                add.accept(Button.builder(Component.literal("Add Phantom Timer"),
+                        btn -> onPick.accept(StatEntry.phantom())
+                ).bounds(bx, gridY + 10, 140, 20).build());
+                // K/D ratios: worked out from kills and deaths, so there's no item to pick.
+                int kdY = gridY + 34;
+                for (String what : List.of(StatEntry.TOTAL_KD_PVE, StatEntry.TOTAL_KD_PVP, StatEntry.TOTAL_KD_ALL)) {
+                    add.accept(Button.builder(Component.literal("Add " + StatEntry.total(what).label),
+                            btn -> onPick.accept(StatEntry.total(what))
+                    ).bounds(bx, kdY, 140, 20).build());
+                    kdY += 24;
+                }
+            }
+        } else {
+            add.accept(Button.builder(Component.literal("Done"), btn -> endCombo())
+                    .bounds(gridX, bottom - 20, gridW, 20).build());
+            bottom -= 24;
         }
 
-        searchBox = new EditBox(this.font, gridX, searchY, gridW, 18, Component.literal("Search"));
+        gridH       = Math.max(CELL_SIZE, bottom - gridY);
+        visibleRows = Math.max(1, gridH / CELL_SIZE);
+
+        EditBox searchBox = new EditBox(font, gridX, searchY, gridW, 18, Component.literal("Search"));
         searchBox.setMaxLength(64);
         searchBox.setHint(Component.literal("Search..."));
+        searchBox.setValue(search);
         searchBox.setResponder(text -> {
+            search = text;
             scrollOffset = 0;
             updateDisplayedItems();
         });
-        addRenderableWidget(searchBox);
-
-        addRenderableWidget(Button.builder(Component.literal(combo != null ? "Done" : "Cancel"), btn ->
-            minecraft.setScreenAndShow(parent)
-        ).bounds(this.width / 2 - 30, this.height - 24, 60, 20).build());
+        add.accept(searchBox);
 
         updateDisplayedItems();
+        scrollOffset = Math.max(0, Math.min(maxScroll(), scrollOffset));
     }
 
     private void updateDisplayedItems() {
-        String search = searchBox != null ? searchBox.getValue().trim().toLowerCase() : "";
+        String search = this.search.trim().toLowerCase();
 
         if (isTextList()) {
             displayedItems = List.of();
@@ -407,32 +452,45 @@ public class StatPickerScreen extends Screen {
             .toList();
     }
 
-    @Override
-    public void extractRenderState(GuiGraphicsExtractor g) {
-        int mouseX = g.mouseX(), mouseY = g.mouseY();
-        g.fill(0, 0, this.width, this.height, 0xC0101010);
-        g.centeredText(font, title, this.width / 2, 4, 0xFFFFFF);
+    // ── Drawing ────────────────────────────────────────────────────────────
 
-        String catLabel = CAT_LABELS[categoryIdx];
+    private int textRows() {
+        return Math.max(1, gridH / TEXT_ROW_H);
+    }
+
+    private int maxScroll() {
+        if (isTextList()) return Math.max(0, displayedCustomStats.size() - textRows());
+        return Math.max(0, (displayedItems.size() + COLS - 1) / COLS - visibleRows);
+    }
+
+    /**
+     * Draw the pane (its widgets are drawn by the host). Returns the grid item under the
+     * mouse, for the host to show as a tooltip in screen coordinates, or null.
+     */
+    ItemStack render(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+        // Pane box, matching the config panel's
+        g.fill(paneX - 1, paneY - 1, paneX + paneW + 1, paneY + paneH + 1, 0xFF555555);
+        g.fill(paneX,     paneY,     paneX + paneW,     paneY + paneH,     0xFF1E1E1E);
+
+        // Category bar. In combo mode it names the row being added to instead.
         g.fill(gridX, catBarY, gridX + gridW, catBarY + CAT_BAR_H, 0xFF2A2A2A);
         g.fill(gridX, catBarY, gridX + gridW, catBarY + 1, 0xFF636363);
         g.fill(gridX, catBarY + CAT_BAR_H - 1, gridX + gridW, catBarY + CAT_BAR_H, 0xFF636363);
-        g.centeredText(font, Component.literal(catLabel), this.width / 2, catBarY + 6, 0xFFFFAA00);
+        String barText = combo != null ? "Combo: " + combo.fullLabel() : CAT_LABELS[categoryIdx];
+        int barRoom = combo != null ? gridW - 8 : gridW - 48;    // the arrows take 20px each side
+        g.centeredText(font, Component.literal(fit(barText, barRoom)), gridX + gridW / 2, catBarY + 6,
+                combo != null ? 0xFF55FF55 : 0xFFFFAA00);
 
-        if (categoryIdx == 0) {
-            super.extractRenderState(g);
-            return;
-        }
+        if (categoryIdx == 0) return null;
 
         if (isTextList()) {
             renderTextList(g, mouseX, mouseY);
-            super.extractRenderState(g);
-            return;
+            return null;
         }
 
         int gh = visibleRows * CELL_SIZE;
         g.fill(gridX - 1, gridY - 1, gridX + gridW + 1, gridY + gh + 1, 0xFF555555);
-        g.fill(gridX, gridY, gridX + gridW, gridY + gh, 0xFF1E1E1E);
+        g.fill(gridX, gridY, gridX + gridW, gridY + gh, 0xFF181818);
 
         int startIdx = scrollOffset * COLS;
         int count    = Math.min(visibleRows * COLS, displayedItems.size() - startIdx);
@@ -455,29 +513,21 @@ public class StatPickerScreen extends Screen {
         int totalRows = (displayedItems.size() + COLS - 1) / COLS;
         if (totalRows > visibleRows) {
             int sbX    = gridX + gridW + 2;
-            int sbH    = gh;
-            int thumbH = Math.max(10, sbH * visibleRows / totalRows);
+            int thumbH = Math.max(10, gh * visibleRows / totalRows);
             int maxOff = totalRows - visibleRows;
-            int thumbY = gridY + (maxOff > 0 ? (sbH - thumbH) * scrollOffset / maxOff : 0);
-            g.fill(sbX, gridY, sbX + 4, gridY + sbH, 0xFF444444);
+            int thumbY = gridY + (maxOff > 0 ? (gh - thumbH) * scrollOffset / maxOff : 0);
+            g.fill(sbX, gridY, sbX + 4, gridY + gh, 0xFF444444);
             g.fill(sbX, thumbY, sbX + 4, thumbY + thumbH, 0xFFAAAAAA);
         }
-
-        super.extractRenderState(g);
-
-        if (hoveredStack != null) {
-            // The deferred form: its signature is the same on every 26.x line, where the immediate
-            // tooltip(...) gained a parameter in 26.3.
-            g.setTooltipForNextFrame(font, hoveredStack.getHoverName(), mouseX, mouseY);
-        }
+        return hoveredStack;
     }
 
     private void renderTextList(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        int tvr = Math.max(1, gridH / TEXT_ROW_H);
+        int tvr = textRows();
         int gh  = tvr * TEXT_ROW_H;
 
         g.fill(gridX - 1, gridY - 1, gridX + gridW + 1, gridY + gh + 1, 0xFF555555);
-        g.fill(gridX, gridY, gridX + gridW, gridY + gh, 0xFF1E1E1E);
+        g.fill(gridX, gridY, gridX + gridW, gridY + gh, 0xFF181818);
 
         int count = Math.min(tvr, displayedCustomStats.size() - scrollOffset);
         for (int i = 0; i < count; i++) {
@@ -491,15 +541,15 @@ public class StatPickerScreen extends Screen {
             String kind = stat.length >= 3 ? stat[0] : "";
             switch (kind) {
                 case "#all", "#total" -> // Grand total — aqua, flush left.
-                    g.text(font, Component.literal(stat[2]), gridX + 3, ry + 2, 0xFF55FFFF);
+                    g.text(font, Component.literal(fit(stat[2], gridW - 6)), gridX + 3, ry + 2, 0xFF55FFFF);
                 case "#ns"    -> // Namespace header — gold, flush left.
-                    g.text(font, Component.literal(stat[2]), gridX + 3, ry + 2, 0xFFFFAA00);
+                    g.text(font, Component.literal(fit(stat[2], gridW - 6)), gridX + 3, ry + 2, 0xFFFFAA00);
                 case "#nsall" -> // Namespace total — aqua, indented.
-                    g.text(font, Component.literal(stat[2]), gridX + 3 + ADV_INDENT, ry + 2, 0xFF55FFFF);
+                    g.text(font, Component.literal(fit(stat[2], gridW - 6 - ADV_INDENT)), gridX + 3 + ADV_INDENT, ry + 2, 0xFF55FFFF);
                 case "#adv"   -> // Advancement — white, indented.
-                    g.text(font, Component.literal(stat[2]), gridX + 3 + ADV_INDENT, ry + 2, 0xFFFFFFFF);
+                    g.text(font, Component.literal(fit(stat[2], gridW - 6 - ADV_INDENT)), gridX + 3 + ADV_INDENT, ry + 2, 0xFFFFFFFF);
                 default       -> // Flat text-list rows (General stats).
-                    g.text(font, Component.literal(stat[1]), gridX + 3, ry + 2, 0xFFFFFFFF);
+                    g.text(font, Component.literal(fit(stat[1], gridW - 6)), gridX + 3, ry + 2, 0xFFFFFFFF);
             }
         }
 
@@ -514,93 +564,70 @@ public class StatPickerScreen extends Screen {
         }
     }
 
-    @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean consumed) {
-        if (!consumed && event.isLeftMouse()) {
-            double mx = event.x(), my = event.y();
-
-            if (isTextList()) {
-                int tvr   = Math.max(1, gridH / TEXT_ROW_H);
-                int count = Math.min(tvr, displayedCustomStats.size() - scrollOffset);
-                for (int i = 0; i < count; i++) {
-                    int ry = gridY + i * TEXT_ROW_H;
-                    if (mx >= gridX && mx < gridX + gridW && my >= ry && my < ry + TEXT_ROW_H) {
-                        String[] stat = displayedCustomStats.get(scrollOffset + i);
-                        if (combo != null) {
-                            if (stat.length < 3) toggleComboMember(stat[0]);
-                            return true;
-                        }
-                        String kind = stat.length >= 3 ? stat[0] : "";
-                        // Namespace header: toggle collapse, stay on the picker.
-                        if ("#ns".equals(kind)) {
-                            if (!expandedAdv.remove(stat[1])) expandedAdv.add(stat[1]);
-                            scrollOffset = 0;
-                            updateDisplayedItems();
-                            return true;
-                        }
-                        StatEntry entry = switch (kind) {
-                            case "#all"   -> new StatEntry("advancement_total", null, "Advancements");
-                            case "#total" -> StatEntry.total(stat[1]);
-                            case "#nsall" -> new StatEntry("advancement_total", stat[1], toLabel(stat[1]));
-                            case "#adv"   -> new StatEntry("advancement", stat[1], stat[2]);
-                            default       -> buildTextEntry(stat);
-                        };
-                        callback.accept(entry);
-                        minecraft.setScreenAndShow(parent);
-                        return true;
-                    }
-                }
-                return super.mouseClicked(event, consumed);
-            }
-
-            if (categoryIdx != 0) {
-                int startIdx = scrollOffset * COLS;
-                int count    = Math.min(visibleRows * COLS, displayedItems.size() - startIdx);
-                for (int i = 0; i < count; i++) {
-                    int col = i % COLS, row = i / COLS;
-                    int ix = gridX + col * CELL_SIZE + 1;
-                    int iy = gridY + row * CELL_SIZE + 1;
-                    if (mx >= ix && mx < ix + CELL_SIZE - 2 && my >= iy && my < iy + CELL_SIZE - 2) {
-                        StatEntry picked = buildEntry(displayedItems.get(startIdx + i).getItem());
-                        if (combo != null) {
-                            toggleComboMember(picked.targetId);
-                            return true;
-                        }
-                        callback.accept(picked);
-                        minecraft.setScreenAndShow(parent);
-                        return true;
-                    }
-                }
-            }
-        }
-        return super.mouseClicked(event, consumed);
+    /** {@code s} shortened with ".." to fit {@code maxPx}, the pane being narrower than some names. */
+    private String fit(String s, int maxPx) {
+        if (font.width(s) <= maxPx) return s;
+        while (!s.isEmpty() && font.width(s + "..") > maxPx) s = s.substring(0, s.length() - 1);
+        return s + "..";
     }
 
-    @Override
-    public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
+    // ── Input ──────────────────────────────────────────────────────────────
+
+    /** A left click inside the list or grid. Returns true if it hit something. */
+    boolean mouseClicked(double mx, double my) {
         if (isTextList()) {
-            int tvr   = Math.max(1, gridH / TEXT_ROW_H);
-            int total = displayedCustomStats.size();
-            if (total > tvr) {
-                scrollOffset = Math.max(0, Math.min(total - tvr,
-                    scrollOffset - (int) Math.signum(scrollY)));
+            int count = Math.min(textRows(), displayedCustomStats.size() - scrollOffset);
+            for (int i = 0; i < count; i++) {
+                int ry = gridY + i * TEXT_ROW_H;
+                if (mx >= gridX && mx < gridX + gridW && my >= ry && my < ry + TEXT_ROW_H) {
+                    String[] stat = displayedCustomStats.get(scrollOffset + i);
+                    if (combo != null) {
+                        if (stat.length < 3) toggleComboMember(stat[0]);
+                        return true;
+                    }
+                    String kind = stat.length >= 3 ? stat[0] : "";
+                    // Namespace header: toggle collapse.
+                    if ("#ns".equals(kind)) {
+                        if (!expandedAdv.remove(stat[1])) expandedAdv.add(stat[1]);
+                        updateDisplayedItems();
+                        scrollOffset = Math.min(scrollOffset, maxScroll());
+                        return true;
+                    }
+                    onPick.accept(switch (kind) {
+                        case "#all"   -> new StatEntry("advancement_total", null, "Advancements");
+                        case "#total" -> StatEntry.total(stat[1]);
+                        case "#nsall" -> new StatEntry("advancement_total", stat[1], toLabel(stat[1]));
+                        case "#adv"   -> new StatEntry("advancement", stat[1], stat[2]);
+                        default       -> new StatEntry("custom", stat[0], stat[1]);
+                    });
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (categoryIdx == 0) return false;
+        int startIdx = scrollOffset * COLS;
+        int count    = Math.min(visibleRows * COLS, displayedItems.size() - startIdx);
+        for (int i = 0; i < count; i++) {
+            int col = i % COLS, row = i / COLS;
+            int ix = gridX + col * CELL_SIZE + 1;
+            int iy = gridY + row * CELL_SIZE + 1;
+            if (mx >= ix && mx < ix + CELL_SIZE - 2 && my >= iy && my < iy + CELL_SIZE - 2) {
+                StatEntry picked = buildEntry(displayedItems.get(startIdx + i).getItem());
+                if (combo != null) toggleComboMember(picked.targetId);
+                else               onPick.accept(picked);
                 return true;
             }
-            return super.mouseScrolled(mx, my, scrollX, scrollY);
         }
-        int totalRows = (displayedItems.size() + COLS - 1) / COLS;
-        if (totalRows > visibleRows) {
-            scrollOffset = Math.max(0, Math.min(totalRows - visibleRows,
-                scrollOffset - (int) Math.signum(scrollY)));
-            return true;
-        }
-        return super.mouseScrolled(mx, my, scrollX, scrollY);
+        return false;
     }
 
-    /** Build a StatEntry from a flat text-list row (General stats). */
-    private StatEntry buildTextEntry(String[] stat) {
-        return new StatEntry("custom", stat[0], stat[1]);
+    void mouseScrolled(double scrollY) {
+        scrollOffset = Math.max(0, Math.min(maxScroll(), scrollOffset - (int) Math.signum(scrollY)));
     }
+
+    // ── Entries and labels ─────────────────────────────────────────────────
 
     private StatEntry buildEntry(Item item) {
         String type = STAT_TYPES[categoryIdx];
@@ -663,7 +690,4 @@ public class StatPickerScreen extends Screen {
         }
         return sb.toString();
     }
-
-    @Override
-    public boolean isPauseScreen() { return false; }
 }
