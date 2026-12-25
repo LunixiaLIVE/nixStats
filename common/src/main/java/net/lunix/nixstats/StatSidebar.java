@@ -14,6 +14,7 @@ import net.minecraft.stats.StatFormatter;
 import net.minecraft.stats.StatType;
 import net.minecraft.stats.Stats;
 import net.minecraft.stats.StatsCounter;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
@@ -50,7 +51,7 @@ public class StatSidebar {
      * instead lets the frame shrink to whatever the content actually needs.
      */
     private static int minFrameWPx(NixStatsConfig cfg, Font font, float scale, float trs, int b) {
-        String title = cfg.sidebarTitle != null ? cfg.sidebarTitle : "nixStats";
+        String title = hudTitle(cfg);
         return 2 * b + Math.round(font.width(title) * trs) + Math.round(8 * scale);
     }
 
@@ -136,7 +137,7 @@ public class StatSidebar {
         g.fill(x + b, y + b, x + sw - b, y + b + th, withOpacity(COL_TITLE_BG, op));
 
         // Title text (centered)
-        String titleStr = cfg.sidebarTitle != null ? cfg.sidebarTitle : "nixStats";
+        String titleStr = hudTitle(cfg);
         float tfw = font.width(titleStr) * trs;
         float tfx = x + b + (sw - 2 * b - tfw) / 2f;
         float tfy = y + b + (th - 8f * trs) / 2f;
@@ -218,6 +219,32 @@ public class StatSidebar {
         return (a << 24) | (argb & 0xFFFFFF);
     }
 
+    /**
+     * The sidebar title, tagged "(Session)" while the session hotkey view is on and at least
+     * one row follows it — so whoever is watching knows those numbers are this session's.
+     */
+    private static String hudTitle(NixStatsConfig cfg) {
+        String title = cfg.sidebarTitle != null ? cfg.sidebarTitle : "nixStats";
+        if (!cfg.sessionView || cfg.stats == null) return title;
+        for (StatEntry e : cfg.stats)
+            if (e.mode == null && e.supportsSession()) return title + " (Session)";
+        return title;
+    }
+
+    /**
+     * Where stat values come from: in singleplayer the integrated server's own counter (always
+     * current), otherwise the client's copy, kept fresh by the periodic stats request.
+     */
+    static StatsCounter liveStats(Minecraft mc) {
+        if (mc.player == null) return null;
+        var srv = mc.getSingleplayerServer();
+        if (srv != null) {
+            ServerPlayer sp = srv.getPlayerList().getPlayer(mc.player.getUUID());
+            if (sp != null) return sp.getStats();
+        }
+        return mc.player.getStats();
+    }
+
     public static int readStatValue(StatEntry entry, Minecraft mc) {
         if ("phantom".equals(entry.statType)) return NixStatsClient.getLastRemaining();
         // Advancements: 1/0 for a single advancement (drives the ✓ color), done-count for a total.
@@ -228,15 +255,15 @@ public class StatSidebar {
         if ("advancement_total".equals(entry.statType)) {
             return Advancements.total(mc, entry.targetId)[0];
         }
-        if (mc.player == null) return 0;
-        // In singleplayer, read directly from the integrated server for real-time accuracy
-        StatsCounter stats = mc.player.getStats();
-        var srv = mc.getSingleplayerServer();
-        if (srv != null) {
-            ServerPlayer sp = srv.getPlayerList().getPlayer(mc.player.getUUID());
-            if (sp != null) stats = sp.getStats();
+        StatsCounter stats = liveStats(mc);
+        if (stats == null) return 0;
+        boolean session = entry.showsSession(NixStatsConfig.get().sessionView);
+        if (session) {
+            if (!Session.ready()) return 0;     // stats haven't arrived since joining yet
+            stats = Session.view(stats);
         }
-        if ("total".equals(entry.statType)) return total(stats, entry.targetId);
+        if ("total".equals(entry.statType))
+            return total(stats, entry.targetId, (session ? "session:" : "") + entry.targetId);
         if (entry.targetId == null) return 0;
         if (!entry.isCombo()) return singleValue(stats, entry.statType, entry.targetId);
         // Combo: the members' own numbers added up.
@@ -294,7 +321,7 @@ public class StatSidebar {
         }
     }
 
-    /** Last good value of each total, keyed by what it adds up. */
+    /** Last good value of each total, keyed by what it adds up (and whether it's the session one). */
     private static final Map<String, Integer> lastTotals = new HashMap<>();
 
     /**
@@ -303,7 +330,7 @@ public class StatSidebar {
      * the HUD has looked up), so it stays cheap. In singleplayer the integrated server can add
      * a stat mid-loop; on that rare clash keep the last total.
      */
-    private static int total(StatsCounter stats, String what) {
+    private static int total(StatsCounter stats, String what, String cacheKey) {
         if (what == null) return 0;
         try {
             long sum = switch (what) {
@@ -313,7 +340,8 @@ public class StatSidebar {
                 case StatEntry.TOTAL_BROKEN       -> sum(stats, Stats.ITEM_BROKEN);
                 case StatEntry.TOTAL_PICKED_UP    -> sum(stats, Stats.ITEM_PICKED_UP);
                 case StatEntry.TOTAL_DROPPED      -> sum(stats, Stats.ITEM_DROPPED);
-                case StatEntry.TOTAL_KILLED_BY    -> sum(stats, Stats.ENTITY_KILLED_BY);
+                case StatEntry.TOTAL_KILLED_BY    -> mobDeaths(stats);
+                case StatEntry.TOTAL_KILLED_BY_PLAYERS -> playerDeaths(stats);
                 case StatEntry.TOTAL_DISTANCE     -> {
                     long cm = 0;
                     for (Stat<Identifier> s : Stats.CUSTOM)
@@ -323,13 +351,36 @@ public class StatSidebar {
                 // Every death counts in Deaths; only those with a killer also count in Killed By.
                 case StatEntry.TOTAL_OTHER_DEATHS -> Math.max(0,
                         stats.getValue(Stats.CUSTOM.get(Stats.DEATHS)) - sum(stats, Stats.ENTITY_KILLED_BY));
+                case StatEntry.TOTAL_KD_PVE -> ratio100(stats.getValue(Stats.CUSTOM.get(Stats.MOB_KILLS)), mobDeaths(stats));
+                case StatEntry.TOTAL_KD_PVP -> ratio100(stats.getValue(Stats.CUSTOM.get(Stats.PLAYER_KILLS)), playerDeaths(stats));
+                // Overall: every kill against every death, killer or not. A player trapped and
+                // lava-bucketed without a hit first dies with no killer credited, so the deaths
+                // a PVP/PVE split can't place still count here.
+                case StatEntry.TOTAL_KD_ALL -> ratio100(
+                        (long) stats.getValue(Stats.CUSTOM.get(Stats.MOB_KILLS)) + stats.getValue(Stats.CUSTOM.get(Stats.PLAYER_KILLS)),
+                        stats.getValue(Stats.CUSTOM.get(Stats.DEATHS)));
                 default -> 0;
             };
-            lastTotals.put(what, (int) Math.min(Integer.MAX_VALUE, sum));
+            lastTotals.put(cacheKey, (int) Math.min(Integer.MAX_VALUE, sum));
         } catch (RuntimeException e) {
             // ConcurrentModificationException from the server thread: keep the previous value
         }
-        return lastTotals.getOrDefault(what, 0);
+        return lastTotals.getOrDefault(cacheKey, 0);
+    }
+
+    /** Deaths a player was credited with. Vanilla counts these under Killed By: Player. */
+    private static long playerDeaths(StatsCounter stats) {
+        return stats.getValue(Stats.ENTITY_KILLED_BY.get(EntityTypes.PLAYER));
+    }
+
+    /** Deaths credited to any killer except a player. */
+    private static long mobDeaths(StatsCounter stats) {
+        return Math.max(0, sum(stats, Stats.ENTITY_KILLED_BY) - playerDeaths(stats));
+    }
+
+    /** kills / deaths x100, rounded. With no deaths yet the ratio is the kill count, as K/D usually reads. */
+    private static long ratio100(long kills, long deaths) {
+        return Math.round(kills * 100.0 / Math.max(1, deaths));
     }
 
     private static long sum(StatsCounter stats, StatType<?> type) {
@@ -365,6 +416,8 @@ public class StatSidebar {
             return dt[0] + "/" + dt[1];
         }
         // Totals: distance reads like the vanilla distance stats (cm -> m/km), the rest are counts.
+        if ("total".equals(entry.statType) && StatEntry.isRatio(entry.targetId))
+            return String.format(java.util.Locale.ROOT, "%.2f", raw / 100.0);   // K/D, e.g. 3.25
         if ("total".equals(entry.statType))
             return (StatEntry.TOTAL_DISTANCE.equals(entry.targetId) ? StatFormatter.DISTANCE : StatFormatter.DEFAULT)
                     .format(raw);
@@ -490,6 +543,10 @@ public class StatSidebar {
             case StatEntry.TOTAL_PICKED_UP    -> Items.HOPPER;
             case StatEntry.TOTAL_DROPPED      -> Items.DROPPER;
             case StatEntry.TOTAL_KILLED_BY    -> Items.ZOMBIE_HEAD;
+            case StatEntry.TOTAL_KILLED_BY_PLAYERS -> Items.PLAYER_HEAD;
+            case StatEntry.TOTAL_KD_PVE       -> Items.IRON_SWORD;
+            case StatEntry.TOTAL_KD_PVP       -> Items.DIAMOND_SWORD;
+            case StatEntry.TOTAL_KD_ALL       -> Items.NETHERITE_SWORD;
             case StatEntry.TOTAL_DISTANCE     -> Items.LEATHER_BOOTS;
             case StatEntry.TOTAL_OTHER_DEATHS -> Items.LAVA_BUCKET;
             default                           -> Items.PAPER;

@@ -16,6 +16,10 @@ public class StatEntry {
     public List<String> comboTargets = null;
     // Name the player gave this row with the pencil button; null = use the automatic label.
     public String customName = null;
+    // Total or session: null follows the session hotkey; MODE_TOTAL / MODE_SESSION pin the row.
+    public String mode = null;
+    public static final String MODE_TOTAL   = "total";
+    public static final String MODE_SESSION = "session";
 
     public StatEntry() {}
 
@@ -23,6 +27,7 @@ public class StatEntry {
         StatEntry c = new StatEntry(statType, targetId, label);
         if (comboTargets != null) c.comboTargets = new ArrayList<>(comboTargets);
         c.customName = customName;
+        c.mode       = mode;
         return c;
     }
 
@@ -53,6 +58,31 @@ public class StatEntry {
     }
 
     /**
+     * Whether "this session" means anything for this row. The phantom timer and the
+     * time-since-death/rest stats reset on their own rather than count up, and advancements
+     * are done-or-not, so those always show as they are.
+     */
+    public boolean supportsSession() {
+        switch (statType) {
+            case "phantom", "advancement", "advancement_total" -> { return false; }
+            case "custom" -> {
+                for (String t : allTargets())
+                    if (t.substring(t.indexOf(':') + 1).startsWith("time_since_")) return false;
+                return true;
+            }
+            default -> { return true; }
+        }
+    }
+
+    /** Whether this row shows its session value, given whether the hotkey view is on Session. */
+    public boolean showsSession(boolean sessionView) {
+        if (!supportsSession()) return false;
+        if (MODE_SESSION.equals(mode)) return true;
+        if (MODE_TOTAL.equals(mode))   return false;
+        return sessionView;
+    }
+
+    /**
      * Whether more targets can be added to this entry. Only types with a per-block/item/mob or
      * per-General-stat target qualify; totals, advancements and the phantom timer don't.
      */
@@ -75,17 +105,27 @@ public class StatEntry {
         return new StatEntry("phantom", null, "Phantom");
     }
 
-    // What a "total" entry adds up. The first seven reuse the picker's category keys and sum
-    // that vanilla stat over every block/item/mob; the last two are worked out differently.
+    // What a "total" entry works out. The first six reuse the picker's category keys and sum
+    // that vanilla stat over every block/item; the rest are worked out as noted. The three
+    // death totals split Deaths exactly: by mobs + by players + non-mob = Deaths.
     public static final String TOTAL_MINED        = "block_mined";
     public static final String TOTAL_USED         = "item_used";
     public static final String TOTAL_CRAFTED      = "item_crafted";
     public static final String TOTAL_BROKEN       = "item_broken";
     public static final String TOTAL_PICKED_UP    = "item_picked_up";
     public static final String TOTAL_DROPPED      = "item_dropped";
-    public static final String TOTAL_KILLED_BY    = "entity_killed_by";
-    public static final String TOTAL_DISTANCE     = "distance";     // every "..._one_cm" General stat
-    public static final String TOTAL_OTHER_DEATHS = "other_deaths"; // Deaths minus Killed By (total)
+    public static final String TOTAL_KILLED_BY    = "entity_killed_by";  // Killed By, every mob except players
+    public static final String TOTAL_KILLED_BY_PLAYERS = "killed_by_players"; // Killed By: Player
+    public static final String TOTAL_OTHER_DEATHS = "other_deaths";      // Deaths with no killer: Deaths minus all Killed By
+    public static final String TOTAL_DISTANCE     = "distance";          // every "..._one_cm" General stat
+    public static final String TOTAL_KD_PVE       = "kd_pve";            // Mob Kills / deaths to mobs
+    public static final String TOTAL_KD_PVP       = "kd_pvp";            // Player Kills / deaths to players
+    public static final String TOTAL_KD_ALL       = "kd_all";            // all kills / all Deaths, including non-mob
+
+    /** K/D entries hold their ratio x100 so it fits the int value every stat uses. */
+    public static boolean isRatio(String what) {
+        return TOTAL_KD_PVE.equals(what) || TOTAL_KD_PVP.equals(what) || TOTAL_KD_ALL.equals(what);
+    }
 
     /**
      * A total built from stats the server already sends, so nothing new is counted or saved.
@@ -100,6 +140,10 @@ public class StatEntry {
             case TOTAL_PICKED_UP    -> "Picked Up (total)";
             case TOTAL_DROPPED      -> "Dropped (total)";
             case TOTAL_KILLED_BY    -> "Killed By Mobs (total)";
+            case TOTAL_KILLED_BY_PLAYERS -> "Killed By Players (total)";
+            case TOTAL_KD_PVE       -> "PVE K/D";
+            case TOTAL_KD_PVP       -> "PVP K/D";
+            case TOTAL_KD_ALL       -> "Overall K/D";
             case TOTAL_DISTANCE     -> "Distance (total)";
             case TOTAL_OTHER_DEATHS -> "Non-Mob Deaths";
             default                 -> null;

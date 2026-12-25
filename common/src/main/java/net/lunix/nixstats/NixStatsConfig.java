@@ -80,6 +80,10 @@ public class NixStatsConfig {
     // Whether the HUD is hidden (toggled by the show/hide keybind)
     public boolean hudHidden = false;
 
+    // Whether rows that follow the session hotkey show this session's numbers (true) or
+    // all-time totals (false). Toggled by the session keybind; rows can also pin either one.
+    public boolean sessionView = false;
+
     // How much of each HUD row's label to draw: the full name, the action alone, or
     // nothing at all — the row icon still identifies the subject, and the frame narrows
     // to suit. Display only: tracked stats and their stored labels are untouched.

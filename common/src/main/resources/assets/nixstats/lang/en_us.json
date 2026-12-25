@@ -1,5 +1,7 @@
 {
   "key.category.nixstats.config": "NixStats Config",
   "key.nixstats.config": "Open nixStats Config",
-  "key.nixstats.toggle": "Show / Hide nixStats HUD"
+  "key.nixstats.toggle": "Show / Hide nixStats HUD",
+  "key.nixstats.session_view": "nixStats: Total / Session view",
+  "key.nixstats.session_reset": "nixStats: Reset session"
 }

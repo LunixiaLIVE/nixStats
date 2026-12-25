@@ -47,7 +47,7 @@ public class StatPickerScreen extends Screen {
         "advancement_individual"
     };
     private static final String[] CAT_LABELS = {
-        "Phantom Timer",
+        "Special",
         "General: Counts", "General: Distances", "General: Time",
         "Items: Mined", "Items: Used", "Items: Crafted",
         "Items: Broken", "Items: Picked Up", "Items: Dropped",
@@ -186,7 +186,8 @@ public class StatPickerScreen extends Screen {
         return switch (type) {
             case "block_mined", "item_used", "item_crafted", "item_broken",
                  "item_picked_up", "item_dropped" -> List.of(type);
-            case "entity_killed_by" -> List.of(StatEntry.TOTAL_KILLED_BY, StatEntry.TOTAL_OTHER_DEATHS);
+            case "entity_killed_by" -> List.of(StatEntry.TOTAL_KILLED_BY, StatEntry.TOTAL_KILLED_BY_PLAYERS,
+                                               StatEntry.TOTAL_OTHER_DEATHS);
             default -> List.of();
         };
     }
@@ -299,6 +300,15 @@ public class StatPickerScreen extends Screen {
                 callback.accept(StatEntry.phantom());
                 minecraft.setScreenAndShow(parent);
             }).bounds(this.width / 2 - 70, gridY + 10, 140, 20).build());
+            // K/D ratios: worked out from kills and deaths, so there's no item to pick.
+            int kdY = gridY + 34;
+            for (String what : List.of(StatEntry.TOTAL_KD_PVE, StatEntry.TOTAL_KD_PVP, StatEntry.TOTAL_KD_ALL)) {
+                addRenderableWidget(Button.builder(Component.literal("Add " + StatEntry.total(what).label), btn -> {
+                    callback.accept(StatEntry.total(what));
+                    minecraft.setScreenAndShow(parent);
+                }).bounds(this.width / 2 - 70, kdY, 140, 20).build());
+                kdY += 24;
+            }
         }
 
         searchBox = new EditBox(this.font, gridX, searchY, gridW, 18, Component.literal("Search"));
@@ -410,8 +420,6 @@ public class StatPickerScreen extends Screen {
         g.centeredText(font, Component.literal(catLabel), this.width / 2, catBarY + 6, 0xFFFFAA00);
 
         if (categoryIdx == 0) {
-            g.centeredText(font, Component.literal("No item selection needed."),
-                this.width / 2, gridY + 10, 0xAAAAAA);
             super.extractRenderState(g);
             return;
         }

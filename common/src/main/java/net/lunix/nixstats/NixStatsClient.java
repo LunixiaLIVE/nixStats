@@ -5,6 +5,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.lunix.nixstats.screen.NixStatsConfigScreen;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
@@ -26,6 +27,8 @@ public final class NixStatsClient {
     private static int syncTick      = 0;
     private static KeyMapping openConfigKey;
     private static KeyMapping toggleHudKey;
+    private static KeyMapping sessionViewKey;
+    private static KeyMapping sessionResetKey;
     private static KeyMapping.Category configCategory;
     private static boolean openConfigRequested = false;
 
@@ -72,9 +75,32 @@ public final class NixStatsClient {
         return toggleHudKey;
     }
 
+    /** Build the (unbound) Total/Session view toggle. Shares the config category; the platform registers it. */
+    public static KeyMapping createSessionViewKey() {
+        sessionViewKey = new KeyMapping("key.nixstats.session_view", InputConstants.UNKNOWN.getValue(), category());
+        return sessionViewKey;
+    }
+
+    /** Build the (unbound) Reset Session key. Shares the config category; the platform registers it. */
+    public static KeyMapping createSessionResetKey() {
+        sessionResetKey = new KeyMapping("key.nixstats.session_reset", InputConstants.UNKNOWN.getValue(), category());
+        return sessionResetKey;
+    }
+
+    private static KeyMapping.Category category() {
+        if (configCategory == null) {
+            configCategory = KeyMapping.Category.register(
+                Identifier.fromNamespaceAndPath(MOD_ID, "config")
+            );
+        }
+        return configCategory;
+    }
+
     /** Per-client-tick logic. Call from the loader's end-client-tick event. */
     public static void clientTick(Minecraft client) {
         if (client.player == null) return;
+
+        Session.tick(client);
 
         // Phantom timer: read server-side in singleplayer for tick-accurate value
         MinecraftServer srv = client.getSingleplayerServer();
@@ -107,6 +133,20 @@ public final class NixStatsClient {
             NixStatsConfig cfg = NixStatsConfig.get();
             cfg.hudHidden = !cfg.hudHidden;
             NixStatsConfig.save();
+        }
+
+        // Total/Session view for the rows that follow the hotkey; persists like show/hide.
+        if (sessionViewKey != null && sessionViewKey.consumeClick()) {
+            NixStatsConfig cfg = NixStatsConfig.get();
+            cfg.sessionView = !cfg.sessionView;
+            NixStatsConfig.save();
+            client.player.sendOverlayMessage(Component.literal(
+                cfg.sessionView ? "nixStats: Session view" : "nixStats: Total view"));
+        }
+
+        if (sessionResetKey != null && sessionResetKey.consumeClick()) {
+            Session.reset();
+            client.player.sendOverlayMessage(Component.literal("nixStats: session reset"));
         }
 
         // The /nixstats command sets this flag; open the screen here (on the client tick)

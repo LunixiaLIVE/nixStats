@@ -23,6 +23,8 @@ public class NixStatsFabric implements ClientModInitializer {
         // Keybinds — unbound by default, configurable in Controls
         KeyMappingHelper.registerKeyMapping(NixStatsClient.createConfigKey());
         KeyMappingHelper.registerKeyMapping(NixStatsClient.createToggleKey());
+        KeyMappingHelper.registerKeyMapping(NixStatsClient.createSessionViewKey());
+        KeyMappingHelper.registerKeyMapping(NixStatsClient.createSessionResetKey());
 
         // Client tick
         ClientTickEvents.END_CLIENT_TICK.register(NixStatsClient::clientTick);

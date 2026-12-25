@@ -207,7 +207,7 @@ public class NixStatsConfigScreen extends Screen {
             StatEntry entry = tempStats.get(renamingIndex);
             int rowY = statsScrollTop + renameRel * 16;
             int boxX = innerX + 44;
-            renameBox = new EditBox(font, boxX, rowY + 1, innerX + innerW - 48 - boxX, 12,
+            renameBox = new EditBox(font, boxX, rowY + 1, innerX + innerW - 64 - boxX, 12,
                     Component.literal("Stat name"));
             renameBox.setMaxLength(48);
             renameBox.setValue(entry.fullLabel());
@@ -316,6 +316,18 @@ public class NixStatsConfigScreen extends Screen {
                         xHov ? 0xFF883333 : 0xFF3A3A3A);
                 drawX(g, innerX + innerW - 7, rowY + 7, 0xFFFF5555);
 
+                // H/T/S fake button: follow the session Hotkey, always Total, always Session
+                if (entry.supportsSession()) {
+                    boolean modeHov = vMouseX >= innerX + innerW - 62 && vMouseX < innerX + innerW - 48
+                                   && vMouseY >= rowY              && vMouseY < rowY + 14;
+                    g.fill(innerX + innerW - 62, rowY, innerX + innerW - 48, rowY + 14,
+                            modeHov ? 0xFF555577 : 0xFF3A3A3A);
+                    String letter = StatEntry.MODE_TOTAL.equals(entry.mode) ? "T"
+                                  : StatEntry.MODE_SESSION.equals(entry.mode) ? "S" : "H";
+                    g.centeredText(font, Component.literal(letter), innerX + innerW - 55, rowY + 3,
+                            "H".equals(letter) ? 0xFFAAAAAA : 0xFF55FFFF);
+                }
+
                 // ✎ fake button (rename)
                 boolean penHov = vMouseX >= innerX + innerW - 46 && vMouseX < innerX + innerW - 32
                               && vMouseY >= rowY              && vMouseY < rowY + 14;
@@ -346,12 +358,12 @@ public class NixStatsConfigScreen extends Screen {
                 // The rename box covers label and value while this row is being renamed
                 if (i == renamingIndex && renameBox != null) continue;
 
-                // Value (right-aligned, before ✎, + and ×)
+                // Value (right-aligned, before H/T/S, ✎, + and ×)
                 int rawValue = StatSidebar.readStatValue(entry, mc);
                 String valStr = StatSidebar.formatValue(entry, rawValue);
                 int valColor  = StatSidebar.getValueColor(entry, rawValue, tmp);
                 int valW = font.width(valStr);
-                int valX = innerX + innerW - 48 - valW;
+                int valX = innerX + innerW - 64 - valW;
                 g.text(font, valStr, valX, rowY + 4, valColor);
 
                 // Label (truncated to fit between icon and value)
@@ -430,7 +442,7 @@ public class NixStatsConfigScreen extends Screen {
         }
 
         if (!consumed && event.isLeftMouse()) {
-            // Stat row ↑↓✎+× (manual hit-testing against visible rows)
+            // Stat row ↑↓ H/T/S ✎+× (manual hit-testing against visible rows)
             if (tempStats != null) {
                 int n = tempStats.size();
                 for (int rel = 0; rel < visibleStatRows; rel++) {
@@ -454,6 +466,15 @@ public class NixStatsConfigScreen extends Screen {
                                 tempStats.add(i + 1, tmp);
                                 rebuildWidgets();
                             }
+                            return true;
+                        }
+                        if (mouseX >= innerX + innerW - 62 && mouseX < innerX + innerW - 48
+                                && tempStats.get(i).supportsSession()) {
+                            // Cycle Hotkey -> Total -> Session -> Hotkey
+                            StatEntry e = tempStats.get(i);
+                            e.mode = e.mode == null ? StatEntry.MODE_TOTAL
+                                   : StatEntry.MODE_TOTAL.equals(e.mode) ? StatEntry.MODE_SESSION
+                                   : null;
                             return true;
                         }
                         if (mouseX >= innerX + innerW - 46 && mouseX < innerX + innerW - 32) {
@@ -698,6 +719,7 @@ public class NixStatsConfigScreen extends Screen {
         tmp.thresholdCritical = tempThresholdCritical;
         tmp.hudOpacity        = tempHudOpacity;
         tmp.statNameMode      = tempStatNameMode;
+        tmp.sessionView       = NixStatsConfig.get().sessionView;   // set by hotkey, not on this screen
         tmp.stats             = deepCopy(tempStats);
         return tmp;
     }

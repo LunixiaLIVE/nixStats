@@ -41,6 +41,8 @@ public class NixStatsNeoForge {
         event.registerCategory(NixStatsClient.getConfigCategory());
         event.register(key);
         event.register(NixStatsClient.createToggleKey());
+        event.register(NixStatsClient.createSessionViewKey());
+        event.register(NixStatsClient.createSessionResetKey());
     }
 
     private void onClientTick(ClientTickEvent.Post event) {
