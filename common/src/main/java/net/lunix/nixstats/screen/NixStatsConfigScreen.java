@@ -10,6 +10,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -73,6 +74,10 @@ public class NixStatsConfigScreen extends Screen {
     private int statsScrollOffset = 0;
     private int statsScrollTop, statsScrollBottom;
     private int visibleStatRows;
+
+    // Inline rename (pencil button): the stat row being renamed, -1 for none, and its edit box.
+    private int     renamingIndex = -1;
+    private EditBox renameBox;
 
     public NixStatsConfigScreen(Screen parent) {
         super(Component.literal("nixStats Config"));
@@ -194,6 +199,25 @@ public class NixStatsConfigScreen extends Screen {
             }))
         ).bounds(innerX, addBtnY, innerW, 16).build());
 
+        // Rename box over the row being renamed, while it's scrolled into view
+        renameBox = null;
+        int renameRel = renamingIndex - statsScrollOffset;
+        if (tempStats != null && renamingIndex >= 0 && renamingIndex < tempStats.size()
+                && renameRel >= 0 && renameRel < visibleStatRows) {
+            StatEntry entry = tempStats.get(renamingIndex);
+            int rowY = statsScrollTop + renameRel * 16;
+            int boxX = innerX + 44;
+            renameBox = new EditBox(font, boxX, rowY + 1, innerX + innerW - 48 - boxX, 12,
+                    Component.literal("Stat name"));
+            renameBox.setMaxLength(48);
+            renameBox.setValue(entry.fullLabel());
+            renameBox.setHint(Component.literal(entry.autoLabel()));   // shown once cleared: what an empty name goes back to
+            addRenderableWidget(renameBox);
+            setFocused(renameBox);
+        } else {
+            renamingIndex = -1;
+        }
+
         // Bottom buttons
         int bx = panelX;
         addRenderableWidget(Button.builder(Component.literal("Set Position"), btn -> {
@@ -292,6 +316,22 @@ public class NixStatsConfigScreen extends Screen {
                         xHov ? 0xFF883333 : 0xFF3A3A3A);
                 drawX(g, innerX + innerW - 7, rowY + 7, 0xFFFF5555);
 
+                // ✎ fake button (rename)
+                boolean penHov = vMouseX >= innerX + innerW - 46 && vMouseX < innerX + innerW - 32
+                              && vMouseY >= rowY              && vMouseY < rowY + 14;
+                g.fill(innerX + innerW - 46, rowY, innerX + innerW - 32, rowY + 14,
+                        penHov ? 0xFF666633 : 0xFF3A3A3A);
+                drawPencil(g, innerX + innerW - 39, rowY + 7);
+
+                // + fake button (combine more of the same kind) — only where combining makes sense
+                if (StatEntry.canCombine(entry)) {
+                    boolean plusHov = vMouseX >= innerX + innerW - 30 && vMouseX < innerX + innerW - 16
+                                   && vMouseY >= rowY              && vMouseY < rowY + 14;
+                    g.fill(innerX + innerW - 30, rowY, innerX + innerW - 16, rowY + 14,
+                            plusHov ? 0xFF336633 : 0xFF3A3A3A);
+                    drawPlus(g, innerX + innerW - 23, rowY + 7, 0xFF55FF55);
+                }
+
                 // Icon (10×10 scaled from 16×16)
                 ItemStack icon = StatSidebar.getIcon(entry);
                 int iconX = innerX + 32;
@@ -303,18 +343,21 @@ public class NixStatsConfigScreen extends Screen {
                     g.pose().popMatrix();
                 }
 
-                // Value (right-aligned, before ×)
+                // The rename box covers label and value while this row is being renamed
+                if (i == renamingIndex && renameBox != null) continue;
+
+                // Value (right-aligned, before ✎, + and ×)
                 int rawValue = StatSidebar.readStatValue(entry, mc);
                 String valStr = StatSidebar.formatValue(entry, rawValue);
                 int valColor  = StatSidebar.getValueColor(entry, rawValue, tmp);
                 int valW = font.width(valStr);
-                int valX = innerX + innerW - 16 - valW;
+                int valX = innerX + innerW - 48 - valW;
                 g.text(font, valStr, valX, rowY + 4, valColor);
 
                 // Label (truncated to fit between icon and value)
                 int labelX    = iconX + 12;
                 int maxLabelW = valX - labelX - 4;
-                String label  = truncateLabel(entry.label, maxLabelW);
+                String label  = truncateLabel(entry.fullLabel(), maxLabelW);
                 g.text(font, label, labelX, rowY + 4, 0xFFCCCCCC);
             }
 
@@ -363,6 +406,10 @@ public class NixStatsConfigScreen extends Screen {
         double mouseX = vx(event.x()), mouseY = vy(event.y());
         MouseButtonEvent translated = new MouseButtonEvent(mouseX, mouseY, event.buttonInfo());
 
+        // A click anywhere outside the rename box keeps the new name
+        int wasRenaming = renamingIndex;
+        if (renameBox != null && !renameBox.isMouseOver(mouseX, mouseY)) commitRename();
+
         // Compact color swatches: left-click = next preset, right-click = previous
         if (!consumed && (event.isLeftMouse() || event.isRightMouse())) {
             for (int row = 0; row < 3; row++) {
@@ -383,7 +430,7 @@ public class NixStatsConfigScreen extends Screen {
         }
 
         if (!consumed && event.isLeftMouse()) {
-            // Stat row ↑↓× (manual hit-testing against visible rows)
+            // Stat row ↑↓✎+× (manual hit-testing against visible rows)
             if (tempStats != null) {
                 int n = tempStats.size();
                 for (int rel = 0; rel < visibleStatRows; rel++) {
@@ -409,6 +456,20 @@ public class NixStatsConfigScreen extends Screen {
                             }
                             return true;
                         }
+                        if (mouseX >= innerX + innerW - 46 && mouseX < innerX + innerW - 32) {
+                            // Clicking the pencil of the row already being renamed just closes the box
+                            if (wasRenaming != i) {
+                                renamingIndex = i;
+                                rebuildWidgets();
+                            }
+                            return true;
+                        }
+                        if (mouseX >= innerX + innerW - 30 && mouseX < innerX + innerW - 16
+                                && StatEntry.canCombine(tempStats.get(i))) {
+                            // The picker edits this entry in place; Save/Cancel here still decides.
+                            minecraft.setScreenAndShow(new StatPickerScreen(this, tempStats.get(i)));
+                            return true;
+                        }
                         if (mouseX >= innerX + innerW - 14 && mouseX < innerX + innerW) {
                             tempStats.remove(i);
                             statsScrollOffset = Math.max(0, Math.min(
@@ -421,6 +482,34 @@ public class NixStatsConfigScreen extends Screen {
             }
         }
         return super.mouseClicked(translated, consumed);
+    }
+
+    /** Keep what's in the rename box. Empty, or the automatic label unchanged, means no custom name. */
+    private void commitRename() {
+        if (renameBox != null && tempStats != null && renamingIndex >= 0 && renamingIndex < tempStats.size()) {
+            StatEntry entry = tempStats.get(renamingIndex);
+            String name = renameBox.getValue().trim();
+            entry.customName = name.isEmpty() || name.equals(entry.autoLabel()) ? null : name;
+        }
+        renamingIndex = -1;
+        rebuildWidgets();
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        // While renaming, Enter keeps the name and Escape drops the edit (rather than closing the screen)
+        if (renameBox != null) {
+            if (event.isConfirmation()) {
+                commitRename();
+                return true;
+            }
+            if (event.isEscape()) {
+                renamingIndex = -1;
+                rebuildWidgets();
+                return true;
+            }
+        }
+        return super.keyPressed(event);
     }
 
     @Override
@@ -442,6 +531,7 @@ public class NixStatsConfigScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
+        if (renameBox != null) commitRename();   // the box is pinned to its row; don't scroll it away
         int n = tempStats != null ? tempStats.size() : 0;
         int maxScroll = Math.max(0, n - visibleStatRows);
         if (maxScroll > 0) {
@@ -542,6 +632,18 @@ public class NixStatsConfigScreen extends Screen {
     private static void drawDownArrow(GuiGraphicsExtractor g, int cx, int cy, int color) {
         for (int r = 0; r < 3; r++) g.fill(cx - (2 - r), cy - 1 + r, cx + (2 - r) + 1, cy + r, color);
     }
+    /** A small diagonal pencil: yellow shaft, pale tip at the lower left. */
+    private static void drawPencil(GuiGraphicsExtractor g, int cx, int cy) {
+        for (int i = -1; i <= 3; i++) {
+            g.fill(cx + i - 1, cy - i, cx + i + 1, cy - i + 1, 0xFFFFAA00);
+        }
+        g.fill(cx - 3, cy + 2, cx - 1, cy + 3, 0xFFDDDDDD);
+    }
+
+    private static void drawPlus(GuiGraphicsExtractor g, int cx, int cy, int color) {
+        g.fill(cx - 2, cy, cx + 3, cy + 1, color);
+        g.fill(cx, cy - 2, cx + 1, cy + 3, color);
+    }
     private static void drawX(GuiGraphicsExtractor g, int cx, int cy, int color) {
         for (int i = -2; i <= 2; i++) {
             g.fill(cx + i, cy + i, cx + i + 1, cy + i + 1, color);
@@ -603,7 +705,7 @@ public class NixStatsConfigScreen extends Screen {
     private static List<StatEntry> deepCopy(List<StatEntry> src) {
         if (src == null) return new ArrayList<>();
         List<StatEntry> copy = new ArrayList<>();
-        for (StatEntry e : src) copy.add(new StatEntry(e.statType, e.targetId, e.label));
+        for (StatEntry e : src) copy.add(e.copy());
         return copy;
     }
 

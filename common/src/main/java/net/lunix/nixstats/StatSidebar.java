@@ -1,6 +1,5 @@
 package net.lunix.nixstats;
 
-import net.lunix.nixstats.screen.StatPickerScreen;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.client.Minecraft;
@@ -12,12 +11,15 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stat;
 import net.minecraft.stats.StatFormatter;
+import net.minecraft.stats.StatType;
 import net.minecraft.stats.Stats;
 import net.minecraft.stats.StatsCounter;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class StatSidebar {
 
@@ -234,12 +236,21 @@ public class StatSidebar {
             ServerPlayer sp = srv.getPlayerList().getPlayer(mc.player.getUUID());
             if (sp != null) stats = sp.getStats();
         }
-        if ("blocks_mined_total".equals(entry.statType)) return blocksMinedTotal(stats);
+        if ("total".equals(entry.statType)) return total(stats, entry.targetId);
         if (entry.targetId == null) return 0;
-        Identifier loc = Identifier.tryParse(entry.targetId);
+        if (!entry.isCombo()) return singleValue(stats, entry.statType, entry.targetId);
+        // Combo: the members' own numbers added up.
+        long sum = 0;
+        for (String target : entry.allTargets()) sum += singleValue(stats, entry.statType, target);
+        return (int) Math.min(Integer.MAX_VALUE, sum);
+    }
+
+    /** One block/item/mob/General stat's value for a single target id. */
+    private static int singleValue(StatsCounter stats, String statType, String targetId) {
+        Identifier loc = Identifier.tryParse(targetId);
         if (loc == null) return 0;
         try {
-            return switch (entry.statType) {
+            return switch (statType) {
                 case "block_mined" -> {
                     var opt = BuiltInRegistries.BLOCK.getOptional(loc);
                     yield opt.isPresent() ? stats.getValue(Stats.BLOCK_MINED.get(opt.get())) : 0;
@@ -283,22 +294,48 @@ public class StatSidebar {
         }
     }
 
-    private static int lastBlocksMinedTotal = 0;
+    /** Last good value of each total, keyed by what it adds up. */
+    private static final Map<String, Integer> lastTotals = new HashMap<>();
 
     /**
-     * Adds up Stats.BLOCK_MINED across all blocks. Iterating the stat type only visits stats
-     * that exist (blocks someone has mined or looked up), so it stays cheap. In singleplayer
-     * the integrated server can add a stat mid-loop; on that rare clash keep the last total.
+     * A total made only from stats the server already sends (see {@link StatEntry#total}).
+     * Iterating a stat type only visits stats that exist (things someone has a number for, or
+     * the HUD has looked up), so it stays cheap. In singleplayer the integrated server can add
+     * a stat mid-loop; on that rare clash keep the last total.
      */
-    private static int blocksMinedTotal(StatsCounter stats) {
+    private static int total(StatsCounter stats, String what) {
+        if (what == null) return 0;
         try {
-            long sum = 0;
-            for (Stat<?> s : Stats.BLOCK_MINED) sum += stats.getValue(s);
-            lastBlocksMinedTotal = (int) Math.min(Integer.MAX_VALUE, sum);
+            long sum = switch (what) {
+                case StatEntry.TOTAL_MINED        -> sum(stats, Stats.BLOCK_MINED);
+                case StatEntry.TOTAL_USED         -> sum(stats, Stats.ITEM_USED);
+                case StatEntry.TOTAL_CRAFTED      -> sum(stats, Stats.ITEM_CRAFTED);
+                case StatEntry.TOTAL_BROKEN       -> sum(stats, Stats.ITEM_BROKEN);
+                case StatEntry.TOTAL_PICKED_UP    -> sum(stats, Stats.ITEM_PICKED_UP);
+                case StatEntry.TOTAL_DROPPED      -> sum(stats, Stats.ITEM_DROPPED);
+                case StatEntry.TOTAL_KILLED_BY    -> sum(stats, Stats.ENTITY_KILLED_BY);
+                case StatEntry.TOTAL_DISTANCE     -> {
+                    long cm = 0;
+                    for (Stat<Identifier> s : Stats.CUSTOM)
+                        if (s.getValue().getPath().endsWith("_one_cm")) cm += stats.getValue(s);
+                    yield cm;
+                }
+                // Every death counts in Deaths; only those with a killer also count in Killed By.
+                case StatEntry.TOTAL_OTHER_DEATHS -> Math.max(0,
+                        stats.getValue(Stats.CUSTOM.get(Stats.DEATHS)) - sum(stats, Stats.ENTITY_KILLED_BY));
+                default -> 0;
+            };
+            lastTotals.put(what, (int) Math.min(Integer.MAX_VALUE, sum));
         } catch (RuntimeException e) {
             // ConcurrentModificationException from the server thread: keep the previous value
         }
-        return lastBlocksMinedTotal;
+        return lastTotals.getOrDefault(what, 0);
+    }
+
+    private static long sum(StatsCounter stats, StatType<?> type) {
+        long sum = 0;
+        for (Stat<?> s : type) sum += stats.getValue(s);
+        return sum;
     }
 
     public static String formatValue(StatEntry entry, int raw) {
@@ -327,8 +364,10 @@ public class StatSidebar {
             int[] dt = Advancements.total(Minecraft.getInstance(), entry.targetId);
             return dt[0] + "/" + dt[1];
         }
-        // Total blocks mined: same number format as a single block's Mined stat.
-        if ("blocks_mined_total".equals(entry.statType)) return StatFormatter.DEFAULT.format(raw);
+        // Totals: distance reads like the vanilla distance stats (cm -> m/km), the rest are counts.
+        if ("total".equals(entry.statType))
+            return (StatEntry.TOTAL_DISTANCE.equals(entry.targetId) ? StatFormatter.DISTANCE : StatFormatter.DEFAULT)
+                    .format(raw);
         // Everything else: delegate to Minecraft's own formatter for that stat, so counts,
         // distance, time and damage all render exactly like the vanilla stats screen.
         Stat<?> stat = resolveStat(entry);
@@ -413,8 +452,15 @@ public class StatSidebar {
     }
 
     public static ItemStack getIcon(StatEntry entry) {
+        // Combo: show each member's icon in turn, one per second (20 ticks). Wall-clock time
+        // rather than game ticks, so it keeps cycling in the config screen and while paused.
+        if (entry.isCombo()) {
+            List<String> targets = entry.allTargets();
+            String shown = targets.get((int) ((System.currentTimeMillis() / 1000) % targets.size()));
+            return getIcon(new StatEntry(entry.statType, shown, entry.label));
+        }
         if ("phantom".equals(entry.statType)) return new ItemStack(Items.PHANTOM_MEMBRANE);
-        if ("blocks_mined_total".equals(entry.statType)) return new ItemStack(Items.DIAMOND_PICKAXE);
+        if ("total".equals(entry.statType)) return totalIcon(entry.targetId);
         if ("advancement".equals(entry.statType)) {
             Minecraft mc = Minecraft.getInstance();
             AdvancementHolder h = Advancements.byId(mc, entry.targetId);
@@ -432,6 +478,22 @@ public class StatSidebar {
             return resolveSpawnEgg(entry.targetId);
         if ("custom".equals(entry.statType)) return new ItemStack(Items.PAPER);
         return resolveItem(entry.targetId);
+    }
+
+    private static ItemStack totalIcon(String what) {
+        if (what == null) return new ItemStack(Items.PAPER);
+        return new ItemStack(switch (what) {
+            case StatEntry.TOTAL_MINED        -> Items.DIAMOND_PICKAXE;
+            case StatEntry.TOTAL_USED         -> Items.GRASS_BLOCK;
+            case StatEntry.TOTAL_CRAFTED      -> Items.CRAFTING_TABLE;
+            case StatEntry.TOTAL_BROKEN       -> Items.DAMAGED_ANVIL;
+            case StatEntry.TOTAL_PICKED_UP    -> Items.HOPPER;
+            case StatEntry.TOTAL_DROPPED      -> Items.DROPPER;
+            case StatEntry.TOTAL_KILLED_BY    -> Items.ZOMBIE_HEAD;
+            case StatEntry.TOTAL_DISTANCE     -> Items.LEATHER_BOOTS;
+            case StatEntry.TOTAL_OTHER_DEATHS -> Items.LAVA_BUCKET;
+            default                           -> Items.PAPER;
+        });
     }
 
     private static ItemStack resolveItem(String id) {

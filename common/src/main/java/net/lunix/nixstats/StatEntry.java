@@ -1,14 +1,69 @@
 package net.lunix.nixstats;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class StatEntry {
 
-    // stat types: phantom | blocks_mined_total | block_mined | item_used | item_crafted | item_broken
+    // stat types: phantom | total | block_mined | item_used | item_crafted | item_broken
     //             item_picked_up | item_dropped | entity_killed | entity_killed_by | custom
+    // A "total" entry's targetId names what it adds up: one of the TOTAL_* keys below.
     public String statType = "phantom";
     public String targetId = null;   // registry ID or custom stat ID; null for phantom
     public String label    = "Phantom";
+    // Combo tracker: more targets of the same stat type, added up with targetId. Null (and
+    // absent from the saved config) for a plain one-target entry.
+    public List<String> comboTargets = null;
+    // Name the player gave this row with the pencil button; null = use the automatic label.
+    public String customName = null;
 
     public StatEntry() {}
+
+    public StatEntry copy() {
+        StatEntry c = new StatEntry(statType, targetId, label);
+        if (comboTargets != null) c.comboTargets = new ArrayList<>(comboTargets);
+        c.customName = customName;
+        return c;
+    }
+
+    public boolean isCombo() {
+        return comboTargets != null && !comboTargets.isEmpty();
+    }
+
+    /** targetId followed by the combo targets: everything this entry adds up. */
+    public List<String> allTargets() {
+        List<String> all = new ArrayList<>();
+        if (targetId != null) all.add(targetId);
+        if (comboTargets != null) all.addAll(comboTargets);
+        return all;
+    }
+
+    /** The automatic label, with a "+N" for the extra combo members so a combo reads differently from its first member. */
+    public String autoLabel() {
+        return isCombo() ? label + " +" + comboTargets.size() : label;
+    }
+
+    /** The player's own name for this row if it has one, otherwise the automatic label. */
+    public String fullLabel() {
+        return hasCustomName() ? customName : autoLabel();
+    }
+
+    public boolean hasCustomName() {
+        return customName != null && !customName.isEmpty();
+    }
+
+    /**
+     * Whether more targets can be added to this entry. Only types with a per-block/item/mob or
+     * per-General-stat target qualify; totals, advancements and the phantom timer don't.
+     */
+    public static boolean canCombine(StatEntry entry) {
+        if (entry == null || entry.targetId == null) return false;
+        return switch (entry.statType) {
+            case "block_mined", "item_used", "item_crafted", "item_broken", "item_picked_up",
+                 "item_dropped", "entity_killed", "entity_killed_by", "custom" -> true;
+            default -> false;
+        };
+    }
 
     public StatEntry(String statType, String targetId, String label) {
         this.statType = statType;
@@ -20,9 +75,36 @@ public class StatEntry {
         return new StatEntry("phantom", null, "Phantom");
     }
 
-    /** Sum of the vanilla "Mined" stat over every block. No target: it covers them all. */
-    public static StatEntry blocksMinedTotal() {
-        return new StatEntry("blocks_mined_total", null, "Mined (total)");
+    // What a "total" entry adds up. The first seven reuse the picker's category keys and sum
+    // that vanilla stat over every block/item/mob; the last two are worked out differently.
+    public static final String TOTAL_MINED        = "block_mined";
+    public static final String TOTAL_USED         = "item_used";
+    public static final String TOTAL_CRAFTED      = "item_crafted";
+    public static final String TOTAL_BROKEN       = "item_broken";
+    public static final String TOTAL_PICKED_UP    = "item_picked_up";
+    public static final String TOTAL_DROPPED      = "item_dropped";
+    public static final String TOTAL_KILLED_BY    = "entity_killed_by";
+    public static final String TOTAL_DISTANCE     = "distance";     // every "..._one_cm" General stat
+    public static final String TOTAL_OTHER_DEATHS = "other_deaths"; // Deaths minus Killed By (total)
+
+    /**
+     * A total built from stats the server already sends, so nothing new is counted or saved.
+     * Returns null for an unknown key.
+     */
+    public static StatEntry total(String what) {
+        String label = switch (what) {
+            case TOTAL_MINED        -> "Mined (total)";
+            case TOTAL_USED         -> "Used (total)";
+            case TOTAL_CRAFTED      -> "Crafted (total)";
+            case TOTAL_BROKEN       -> "Broken (total)";
+            case TOTAL_PICKED_UP    -> "Picked Up (total)";
+            case TOTAL_DROPPED      -> "Dropped (total)";
+            case TOTAL_KILLED_BY    -> "Killed By Mobs (total)";
+            case TOTAL_DISTANCE     -> "Distance (total)";
+            case TOTAL_OTHER_DEATHS -> "Non-Mob Deaths";
+            default                 -> null;
+        };
+        return label == null ? null : new StatEntry("total", what, label);
     }
 
     /**
@@ -57,9 +139,11 @@ public class StatEntry {
      */
     public static String displayLabel(StatEntry entry, StatNameMode mode) {
         if (entry == null) return "";
-        if (mode == null || mode == StatNameMode.NAMES) return entry.label;
+        // A name the player typed is shown in every mode: they chose it on purpose.
+        if (entry.hasCustomName()) return entry.customName;
+        if (mode == null || mode == StatNameMode.NAMES) return entry.fullLabel();
         String action = actionOnlyLabel(entry.statType);
-        if (action == null) return entry.label;          // no icon-carried identity to fall back on
+        if (action == null) return entry.fullLabel();    // no icon-carried identity to fall back on
         return mode == StatNameMode.NONE ? "" : action;
     }
 }

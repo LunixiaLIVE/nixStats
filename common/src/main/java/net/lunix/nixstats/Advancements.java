@@ -18,9 +18,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 
 /**
  * Client-side advancement reads for the sidebar. Everything comes from the advancement
@@ -128,13 +126,6 @@ public final class Advancements {
         return new int[]{done, tot};
     }
 
-    /** Namespaces that contribute at least one displayable advancement, sorted. */
-    public static List<String> namespaces(Minecraft mc) {
-        Set<String> set = new TreeSet<>();
-        for (AdvancementHolder h : displayable(mc)) set.add(h.id().getNamespace());
-        return new ArrayList<>(set);
-    }
-
     /**
      * Icon for a per-namespace total: that namespace's root (tab) advancement icon — the same
      * icon the vanilla advancements screen shows as its tab. Falls back to the first displayable
@@ -168,16 +159,6 @@ public final class Advancements {
         return h.value().display()
             .map(d -> ((DisplayInfoAccessor) (Object) d).nixstats$getTitle().getString())
             .orElse(h.id().toString());
-    }
-
-    /** Displayable advancements as {id, title} pairs, sorted by title — for the picker. */
-    public static List<String[]> listForPicker(Minecraft mc) {
-        List<String[]> out = new ArrayList<>();
-        for (AdvancementHolder h : displayable(mc)) {
-            out.add(new String[]{h.id().toString(), title(h)});
-        }
-        out.sort(Comparator.comparing(a -> a[1]));
-        return out;
     }
 
     /**

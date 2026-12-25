@@ -11,6 +11,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -46,7 +47,7 @@ public class StatPickerScreen extends Screen {
         "advancement_individual"
     };
     private static final String[] CAT_LABELS = {
-        "Special",
+        "Phantom Timer",
         "General: Counts", "General: Distances", "General: Time",
         "Items: Mined", "Items: Used", "Items: Crafted",
         "Items: Broken", "Items: Picked Up", "Items: Dropped",
@@ -97,6 +98,9 @@ public class StatPickerScreen extends Screen {
 
     private final Screen              parent;
     private final Consumer<StatEntry> callback;
+    // Combo mode: set when opened from a stat's "+" button. The picker then stays on that
+    // stat's category, and each click adds or removes a member of this entry until Done.
+    private final StatEntry           combo;
 
     private int categoryIdx = 0;
 
@@ -119,6 +123,72 @@ public class StatPickerScreen extends Screen {
         super(Component.literal("Add Stat"));
         this.parent   = parent;
         this.callback = callback;
+        this.combo    = null;
+    }
+
+    /** Combo mode: edits {@code combo} in place, adding or removing one target per click. */
+    public StatPickerScreen(Screen parent, StatEntry combo) {
+        super(Component.literal("Combo: click to add or remove"));
+        this.parent      = parent;
+        this.callback    = null;
+        this.combo       = combo;
+        this.categoryIdx = categoryFor(combo);
+    }
+
+    /** The picker category an entry's targets come from. */
+    private static int categoryFor(StatEntry e) {
+        String key = !"custom".equals(e.statType) ? e.statType
+                   : isDistanceStat(e.targetId) ? "general_distances"
+                   : isTimeStat(e.targetId)     ? "general_time"
+                   : "general_counts";
+        for (int i = 0; i < STAT_TYPES.length; i++)
+            if (STAT_TYPES[i].equals(key)) return i;
+        return 0;
+    }
+
+    /**
+     * How a General stat prints a sample number. General: Counts mixes plain counts with
+     * damage (shown in tenths), so a combo only takes stats that print the same way.
+     */
+    private static String formatProbe(String customId) {
+        Identifier loc = Identifier.tryParse(customId);
+        if (loc == null) return "";
+        return BuiltInRegistries.CUSTOM_STAT.getOptional(loc)
+            .map(x -> Stats.CUSTOM.get(x).format(123456)).orElse("");
+    }
+
+    /** Add the target to the combo, or take it out if it's already in. The last one always stays. */
+    private void toggleComboMember(String target) {
+        List<String> all = combo.allTargets();
+        if (all.contains(target)) {
+            if (all.size() == 1) return;
+            all.remove(target);
+        } else {
+            all.add(target);
+        }
+        if (!all.get(0).equals(combo.targetId)) {
+            // The first member was taken out: the next one becomes the entry's named target.
+            combo.targetId = all.get(0);
+            combo.label    = labelFor(STAT_TYPES[categoryIdx], combo.targetId);
+        }
+        combo.comboTargets = all.size() > 1 ? new ArrayList<>(all.subList(1, all.size())) : null;
+    }
+
+    private boolean isComboMember(String target) {
+        return combo != null && combo.allTargets().contains(target);
+    }
+
+    /**
+     * Totals offered at the top of a grid category, as {@code StatEntry.TOTAL_*} keys. The
+     * single-stat totals share their category's key, so the category name is the total's key.
+     */
+    private static List<String> totalsFor(String type) {
+        return switch (type) {
+            case "block_mined", "item_used", "item_crafted", "item_broken",
+                 "item_picked_up", "item_dropped" -> List.of(type);
+            case "entity_killed_by" -> List.of(StatEntry.TOTAL_KILLED_BY, StatEntry.TOTAL_OTHER_DEATHS);
+            default -> List.of();
+        };
     }
 
     private boolean isTextList() {
@@ -194,9 +264,21 @@ public class StatPickerScreen extends Screen {
         searchY = catBarY + CAT_BAR_H + 4;
         gridY   = searchY + 18 + 4;
 
+        // A grid category's totals sit at its top, one button each; the grid moves down under them.
+        if (combo == null && !isTextList()) {
+            for (String what : totalsFor(STAT_TYPES[categoryIdx])) {
+                addRenderableWidget(Button.builder(Component.literal("Add " + StatEntry.total(what).label), btn -> {
+                    callback.accept(StatEntry.total(what));
+                    minecraft.setScreenAndShow(parent);
+                }).bounds(gridX, gridY, gridW, 20).build());
+                gridY += 24;
+            }
+        }
+
         gridH       = this.height - gridY - 30;
         visibleRows = Math.max(1, gridH / CELL_SIZE);
 
+        if (combo == null) {
         addRenderableWidget(Button.builder(Component.literal("<"), btn -> {
             categoryIdx = (categoryIdx + STAT_TYPES.length - 1) % STAT_TYPES.length;
             scrollOffset = 0;
@@ -210,16 +292,13 @@ public class StatPickerScreen extends Screen {
             if (searchBox != null) searchBox.setValue("");
             rebuildWidgets();
         }).bounds(gridX + gridW - 20, catBarY, 20, CAT_BAR_H).build());
+        }
 
         if (categoryIdx == 0) {
             addRenderableWidget(Button.builder(Component.literal("Add Phantom Timer"), btn -> {
                 callback.accept(StatEntry.phantom());
                 minecraft.setScreenAndShow(parent);
             }).bounds(this.width / 2 - 70, gridY + 10, 140, 20).build());
-            addRenderableWidget(Button.builder(Component.literal("Add Total Blocks Mined"), btn -> {
-                callback.accept(StatEntry.blocksMinedTotal());
-                minecraft.setScreenAndShow(parent);
-            }).bounds(this.width / 2 - 70, gridY + 34, 140, 20).build());
         }
 
         searchBox = new EditBox(this.font, gridX, searchY, gridW, 18, Component.literal("Search"));
@@ -231,7 +310,7 @@ public class StatPickerScreen extends Screen {
         });
         addRenderableWidget(searchBox);
 
-        addRenderableWidget(Button.builder(Component.literal("Cancel"), btn ->
+        addRenderableWidget(Button.builder(Component.literal(combo != null ? "Done" : "Cancel"), btn ->
             minecraft.setScreenAndShow(parent)
         ).bounds(this.width / 2 - 30, this.height - 24, 60, 20).build());
 
@@ -249,7 +328,13 @@ public class StatPickerScreen extends Screen {
                 return;
             }
             displayedCustomStats = new ArrayList<>();
+            // Distances get a total row first, like All Advancements; hidden while searching.
+            if (combo == null && search.isEmpty() && STAT_TYPES[categoryIdx].equals("general_distances"))
+                displayedCustomStats.add(new String[]{"#total", StatEntry.TOTAL_DISTANCE,
+                        StatEntry.total(StatEntry.TOTAL_DISTANCE).label});
+            String comboFormat = combo != null ? formatProbe(combo.targetId) : null;
             for (String[] stat : currentTextData()) {
+                if (comboFormat != null && !comboFormat.equals(formatProbe(stat[0]))) continue;
                 if (search.isEmpty() || stat[1].toLowerCase().contains(search) || stat[0].contains(search))
                     displayedCustomStats.add(stat);
             }
@@ -354,6 +439,8 @@ public class StatPickerScreen extends Screen {
                 g.fill(ix - 1, iy - 1, ix + CELL_SIZE - 1, iy + CELL_SIZE - 1, 0x60FFFFFF);
                 hoveredStack = displayedItems.get(startIdx + i);
             }
+            if (combo != null && isComboMember(buildEntry(displayedItems.get(startIdx + i).getItem()).targetId))
+                g.fill(ix - 1, iy - 1, ix + CELL_SIZE - 1, iy + CELL_SIZE - 1, 0x8055FF55);
             g.item(displayedItems.get(startIdx + i), ix, iy);
         }
 
@@ -391,9 +478,11 @@ public class StatPickerScreen extends Screen {
             boolean hovered = mouseX >= gridX && mouseX < gridX + gridW
                            && mouseY >= ry && mouseY < ry + TEXT_ROW_H;
             if (hovered) g.fill(gridX, ry, gridX + gridW, ry + TEXT_ROW_H, 0x60FFFFFF);
+            if (stat.length < 3 && isComboMember(stat[0]))
+                g.fill(gridX, ry, gridX + gridW, ry + TEXT_ROW_H, 0x8055FF55);
             String kind = stat.length >= 3 ? stat[0] : "";
             switch (kind) {
-                case "#all"   -> // Grand total — aqua, flush left.
+                case "#all", "#total" -> // Grand total — aqua, flush left.
                     g.text(font, Component.literal(stat[2]), gridX + 3, ry + 2, 0xFF55FFFF);
                 case "#ns"    -> // Namespace header — gold, flush left.
                     g.text(font, Component.literal(stat[2]), gridX + 3, ry + 2, 0xFFFFAA00);
@@ -429,6 +518,10 @@ public class StatPickerScreen extends Screen {
                     int ry = gridY + i * TEXT_ROW_H;
                     if (mx >= gridX && mx < gridX + gridW && my >= ry && my < ry + TEXT_ROW_H) {
                         String[] stat = displayedCustomStats.get(scrollOffset + i);
+                        if (combo != null) {
+                            if (stat.length < 3) toggleComboMember(stat[0]);
+                            return true;
+                        }
                         String kind = stat.length >= 3 ? stat[0] : "";
                         // Namespace header: toggle collapse, stay on the picker.
                         if ("#ns".equals(kind)) {
@@ -439,6 +532,7 @@ public class StatPickerScreen extends Screen {
                         }
                         StatEntry entry = switch (kind) {
                             case "#all"   -> new StatEntry("advancement_total", null, "Advancements");
+                            case "#total" -> StatEntry.total(stat[1]);
                             case "#nsall" -> new StatEntry("advancement_total", stat[1], toLabel(stat[1]));
                             case "#adv"   -> new StatEntry("advancement", stat[1], stat[2]);
                             default       -> buildTextEntry(stat);
@@ -459,7 +553,12 @@ public class StatPickerScreen extends Screen {
                     int ix = gridX + col * CELL_SIZE + 1;
                     int iy = gridY + row * CELL_SIZE + 1;
                     if (mx >= ix && mx < ix + CELL_SIZE - 2 && my >= iy && my < iy + CELL_SIZE - 2) {
-                        callback.accept(buildEntry(displayedItems.get(startIdx + i).getItem()));
+                        StatEntry picked = buildEntry(displayedItems.get(startIdx + i).getItem());
+                        if (combo != null) {
+                            toggleComboMember(picked.targetId);
+                            return true;
+                        }
+                        callback.accept(picked);
                         minecraft.setScreenAndShow(parent);
                         return true;
                     }
@@ -516,7 +615,11 @@ public class StatPickerScreen extends Screen {
             targetId = id.toString();
             baseName = toLabel(id.getPath());
         }
-        String label = switch (type) {
+        return new StatEntry(type, targetId, withAction(type, baseName));
+    }
+
+    private static String withAction(String type, String baseName) {
+        return switch (type) {
             case "block_mined"      -> baseName + " Mined";
             case "item_used"        -> baseName + " Used";
             case "item_crafted"     -> baseName + " Crafted";
@@ -527,7 +630,17 @@ public class StatPickerScreen extends Screen {
             case "entity_killed_by" -> "Killed by " + baseName;
             default -> baseName;
         };
-        return new StatEntry(type, targetId, label);
+    }
+
+    /** The label a fresh entry for this target would get, as if it had been picked on its own. */
+    private String labelFor(String type, String targetId) {
+        if (type.startsWith("general_")) {
+            for (String[] row : currentTextData())
+                if (row[0].equals(targetId)) return row[1];
+            return targetId;
+        }
+        Identifier id = Identifier.tryParse(targetId);
+        return withAction(type, toLabel(id != null ? id.getPath() : targetId));
     }
 
     private static String toLabel(String path) {
