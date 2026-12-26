@@ -5,7 +5,6 @@ import net.lunix.nixstats.StatSidebar;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
@@ -15,6 +14,7 @@ public class PositionScreen extends Screen {
 
     private int     hudX;
     private int     hudY;
+    private boolean autoPos;            // true = saved as -1/-1, the frame follows the top-right corner
     private boolean dragging = false;
     private double  dragOffX;
     private double  dragOffY;
@@ -27,22 +27,24 @@ public class PositionScreen extends Screen {
     @Override
     protected void init() {
         NixStatsConfig cfg = NixStatsConfig.get();
-        int sw = StatSidebar.computeFrameWPx(cfg, minecraft.font, minecraft, cfg.scale);
-        int sh = Math.round(StatSidebar.frameH(cfg) * cfg.scale);
-        hudX = cfg.posX < 0 ? this.width  - sw - 4 : cfg.posX;
-        hudY = cfg.posY < 0 ? 4 : cfg.posY;
+        autoPos = cfg.posX < 0;
+        if (autoPos) {
+            resetToCorner();
+        } else {
+            // Keep a saved spot on screen if the window got smaller since it was set
+            hudX = Math.max(0, Math.min(this.width  - frameW(), cfg.posX));
+            hudY = Math.max(0, Math.min(this.height - frameH(), cfg.posY));
+        }
 
         addRenderableWidget(Button.builder(Component.literal("Reset Position"), btn -> {
-            NixStatsConfig c = NixStatsConfig.get();
-            int w = StatSidebar.computeFrameWPx(c, minecraft.font, minecraft, c.scale);
-            hudX = this.width - w - 4;
-            hudY = 4;
+            autoPos = true;
+            resetToCorner();
         }).bounds(this.width / 2 - 108, this.height - 26, 110, 20).build());
 
         addRenderableWidget(Button.builder(Component.literal("Done"), btn -> {
             NixStatsConfig c = NixStatsConfig.get();
-            c.posX = hudX;
-            c.posY = hudY;
+            c.posX = autoPos ? -1 : hudX;
+            c.posY = autoPos ? -1 : hudY;
             NixStatsConfig.save();
             minecraft.setScreenAndShow(parent);
         }).bounds(this.width / 2 + 8, this.height - 26, 100, 20).build());
@@ -50,18 +52,15 @@ public class PositionScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g) {
-        int mouseX = g.mouseX(), mouseY = g.mouseY();
         g.fill(0, 0, this.width, 18, 0xA0000000);
         g.centeredText(font, Component.literal("Drag the frame to reposition  |  ESC to cancel"),
-                this.width / 2, 5, 0xFFFFFF);
+                this.width / 2, 5, 0xFFFFFFFF);
 
         NixStatsConfig cfg = NixStatsConfig.get();
         StatSidebar.render(g, hudX, hudY, cfg.scale, cfg);
 
-        int fw = StatSidebar.computeFrameWPx(cfg, minecraft.font, minecraft, cfg.scale);
-        int fh = Math.round(StatSidebar.frameH(cfg) * cfg.scale);
-        if (mouseX >= hudX && mouseX < hudX + fw && mouseY >= hudY && mouseY < hudY + fh) {
-            g.fill(hudX, hudY, hudX + fw, hudY + fh, 0x30FFFFFF);
+        if (overFrame(g.mouseX(), g.mouseY())) {
+            g.fill(hudX, hudY, hudX + frameW(), hudY + frameH(), 0x30FFFFFF);
         }
 
         super.extractRenderState(g);
@@ -69,17 +68,11 @@ public class PositionScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean consumed) {
-        if (!consumed && event.isLeftMouse()) {
-            NixStatsConfig cfg = NixStatsConfig.get();
-            int fw = StatSidebar.computeFrameWPx(cfg, minecraft.font, minecraft, cfg.scale);
-            int fh = Math.round(StatSidebar.frameH(cfg) * cfg.scale);
-            double mx = event.x(), my = event.y();
-            if (mx >= hudX && mx < hudX + fw && my >= hudY && my < hudY + fh) {
-                dragging = true;
-                dragOffX = mx - hudX;
-                dragOffY = my - hudY;
-                return true;
-            }
+        if (!consumed && event.isLeftMouse() && overFrame(event.x(), event.y())) {
+            dragging = true;
+            dragOffX = event.x() - hudX;
+            dragOffY = event.y() - hudY;
+            return true;
         }
         return super.mouseClicked(event, consumed);
     }
@@ -87,11 +80,9 @@ public class PositionScreen extends Screen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
         if (dragging && event.isLeftMouse()) {
-            NixStatsConfig cfg = NixStatsConfig.get();
-            int fw = StatSidebar.computeFrameWPx(cfg, minecraft.font, minecraft, cfg.scale);
-            int fh = Math.round(StatSidebar.frameH(cfg) * cfg.scale);
-            hudX = Math.max(0, Math.min(this.width  - fw, (int)(event.x() - dragOffX)));
-            hudY = Math.max(0, Math.min(this.height - fh, (int)(event.y() - dragOffY)));
+            autoPos = false;
+            hudX = Math.max(0, Math.min(this.width  - frameW(), (int)(event.x() - dragOffX)));
+            hudY = Math.max(0, Math.min(this.height - frameH(), (int)(event.y() - dragOffY)));
             return true;
         }
         return super.mouseDragged(event, deltaX, deltaY);
@@ -103,17 +94,32 @@ public class PositionScreen extends Screen {
         return super.mouseReleased(event);
     }
 
+    /** Esc lands here: leave without saving. */
     @Override
-    public boolean keyPressed(KeyEvent event) {
-        // isEscape(), not a key-code compare: 26.3 moved to SDL key codes (Escape 256 -> 41), and a
-        // constant is baked into the class at compile time, so it would be wrong on some 26.x line.
-        if (event.isEscape()) {
-            minecraft.setScreenAndShow(parent);
-            return true;
-        }
-        return super.keyPressed(event);
+    public void onClose() {
+        minecraft.setScreenAndShow(parent);
     }
 
     @Override
     public boolean isPauseScreen() { return false; }
+
+    /** Where the HUD sits when nothing is saved: 4px in from the top-right corner. */
+    private void resetToCorner() {
+        hudX = this.width - frameW() - 4;
+        hudY = 4;
+    }
+
+    private int frameW() {
+        NixStatsConfig c = NixStatsConfig.get();
+        return StatSidebar.computeFrameWPx(c, font, minecraft, c.scale);
+    }
+
+    private int frameH() {
+        NixStatsConfig c = NixStatsConfig.get();
+        return Math.round(StatSidebar.frameH(c) * c.scale);
+    }
+
+    private boolean overFrame(double x, double y) {
+        return x >= hudX && x < hudX + frameW() && y >= hudY && y < hudY + frameH();
+    }
 }

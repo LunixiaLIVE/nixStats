@@ -26,16 +26,19 @@ public class NixStatsConfigScreen extends Screen {
         0xFFFF5555, 0xFFFFAA00, 0xFFFFFF55, 0xFFFFFFFF
     };
 
-    // Left to right: picker pane | config panel | preview. These widths, plus the natural
-    // height below, are the smallest canvas the layout needs; the whole window scales down
-    // to fit when the GUI canvas is smaller than that (small windows, high GUI scale).
+    // Left to right: picker pane | config panel | preview pane. The panel is centred on screen
+    // and the two side panes share what's left equally, each at least the picker's width.
+    // These widths, plus the natural height below, are the smallest canvas the layout needs;
+    // the whole window scales down to fit when the GUI canvas is smaller than that
+    // (small windows, high GUI scale).
     private static final int MARGIN        = 8;
     private static final int GAP           = 10;
     private static final int PANEL_MIN_W   = 240;
     private static final int PANEL_MAX_W   = 300;
-    private static final int PREVIEW_MIN_W = 100;   // the preview shrinks to whatever room it gets past this
+    private static final int SIDE_MIN_W    = StatPickerPane.WIDTH;
+    private static final int BUTTON_GAP    = 10;    // between the three bottom buttons
     private static final int DESIGN_MIN_W  =
-        MARGIN + StatPickerPane.WIDTH + GAP + PANEL_MIN_W + GAP + PREVIEW_MIN_W + MARGIN;
+        MARGIN + SIDE_MIN_W + GAP + PANEL_MIN_W + GAP + SIDE_MIN_W + MARGIN;
     private static final int DESIGN_MIN_H  = 320;
 
     private static boolean tempLoaded        = false;
@@ -66,6 +69,9 @@ public class NixStatsConfigScreen extends Screen {
 
     // Layout — set each init
     private int panelX, panelW;
+    private int sideW;              // each side pane's width
+    private int previewPaneX;       // left edge of the preview pane
+    private int sidePaneH;          // both side panes run from boxTop to the bottom margin
     private int boxTop, boxBottom;
     private int titleEditY, topSpinnersY;
     private int colorHeaderY, colorRowsBaseY, botSpinnersY;
@@ -79,6 +85,7 @@ public class NixStatsConfigScreen extends Screen {
 
     // Scroll state — instance fields so they survive rebuildWidgets()
     private int statsScrollOffset = 0;
+    private final Scrollbar statsBar = new Scrollbar();
     private int statsScrollTop, statsScrollBottom;
     private int visibleStatRows;
 
@@ -132,10 +139,13 @@ public class NixStatsConfigScreen extends Screen {
         layoutW = Math.round(this.width / uiScale);
         layoutH = Math.round(this.height / uiScale);
 
-        // The config panel sits right of the picker, as wide as the room left for it allows
-        int pickerX = MARGIN;
-        panelX = pickerX + StatPickerPane.WIDTH + GAP;
-        panelW = Math.max(PANEL_MIN_W, Math.min(PANEL_MAX_W, layoutW - panelX - GAP - PREVIEW_MIN_W - MARGIN));
+        // The config panel is centred, as wide as the room past the two side panes allows;
+        // the side panes then fill the rest of their half each
+        panelW = Math.max(PANEL_MIN_W, Math.min(PANEL_MAX_W, layoutW - 2 * (MARGIN + SIDE_MIN_W + GAP)));
+        panelX = (layoutW - panelW) / 2;
+        sideW  = panelX - GAP - MARGIN;
+        int pickerX  = MARGIN;
+        previewPaneX = panelX + panelW + GAP;
         innerX = panelX + 6;
         innerW = panelW - 12;
 
@@ -202,7 +212,8 @@ public class NixStatsConfigScreen extends Screen {
 
         // Stat picker, full height on the left
         if (picker == null) picker = new StatPickerPane(font, this::addPicked, this::rebuildWidgets);
-        picker.init(pickerX, boxTop, StatPickerPane.WIDTH, layoutH - MARGIN - boxTop, this::addRenderableWidget);
+        sidePaneH = layoutH - MARGIN - boxTop;
+        picker.init(pickerX, boxTop, sideW, sidePaneH, this::addRenderableWidget);
 
         // Rename box over the row being renamed, while it's scrolled into view
         renameBox = null;
@@ -223,21 +234,22 @@ public class NixStatsConfigScreen extends Screen {
             renamingIndex = -1;
         }
 
-        // Bottom buttons
-        int bx = panelX;
+        // Bottom buttons: three the same width, spread evenly under the panel
+        int btnW = (panelW - 2 * BUTTON_GAP) / 3;
+        int bx   = panelX + (panelW - (3 * btnW + 2 * BUTTON_GAP)) / 2;   // centres the rounding leftover
         addRenderableWidget(Button.builder(Component.literal("Set Position"), btn -> {
             applyToConfig();
             NixStatsConfig.save();
             minecraft.setScreenAndShow(new PositionScreen(this));
-        }).bounds(bx, buttonsY, 100, 20).build());
+        }).bounds(bx, buttonsY, btnW, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Save"), btn -> {
             applyToConfig();
             NixStatsConfig.save();
             tempLoaded = false;
             minecraft.setScreenAndShow(parent);
-        }).bounds(bx + 110, buttonsY, 60, 20).build());
+        }).bounds(bx + btnW + BUTTON_GAP, buttonsY, btnW, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Cancel"), btn -> onClose())
-            .bounds(bx + 180, buttonsY, 60, 20).build());
+            .bounds(bx + 2 * (btnW + BUTTON_GAP), buttonsY, btnW, 20).build());
     }
 
     @Override
@@ -259,7 +271,7 @@ public class NixStatsConfigScreen extends Screen {
         g.pose().pushMatrix();
         g.pose().scale(uiScale, uiScale);
 
-        g.centeredText(font, title, panelX + panelW / 2, 4, 0xFFFFFF);
+        g.centeredText(font, title, panelX + panelW / 2, 4, 0xFFFFFFFF);
 
         // Main box
         g.fill(panelX - 1, boxTop - 1, panelX + panelW + 1, boxBottom + 1, 0xFF555555);
@@ -270,7 +282,7 @@ public class NixStatsConfigScreen extends Screen {
 
         // Phantom colors section header
         g.centeredText(font, Component.literal("─ Phantom Colors ─"),
-                panelX + panelW / 2, colorHeaderY + 2, 0x888888);
+                panelX + panelW / 2, colorHeaderY + 2, 0xFF888888);
 
         // Compact color line: label + current-color swatch per role (click to cycle presets)
         int[] rowColors = { tempColorRested, tempColorWarning, tempColorCritical };
@@ -288,7 +300,7 @@ public class NixStatsConfigScreen extends Screen {
 
         // Stats section header
         g.centeredText(font, Component.literal("─ Stats ─"),
-                panelX + panelW / 2, statsHeaderY + 2, 0x888888);
+                panelX + panelW / 2, statsHeaderY + 2, 0xFF888888);
 
         // Scroll area background
         g.fill(innerX - 2, statsScrollTop, innerX + innerW + 2, statsScrollBottom, 0xFF181818);
@@ -373,15 +385,8 @@ public class NixStatsConfigScreen extends Screen {
             }
 
             // Scrollbar (right of panel, only when needed)
-            if (n > visibleStatRows) {
-                int sbX    = panelX + panelW + 2;
-                int sbH    = visibleStatRows * 16;
-                int thumbH = Math.max(8, sbH * visibleStatRows / n);
-                int maxOff = n - visibleStatRows;
-                int thumbY = statsScrollTop + (maxOff > 0 ? (sbH - thumbH) * statsScrollOffset / maxOff : 0);
-                g.fill(sbX, statsScrollTop, sbX + 4, statsScrollTop + sbH, 0xFF444444);
-                g.fill(sbX, thumbY, sbX + 4, thumbY + thumbH, 0xFFAAAAAA);
-            }
+            statsBar.set(panelX + panelW + 2, statsScrollTop, visibleStatRows * 16, visibleStatRows, n);
+            statsBar.draw(g, statsScrollOffset);
         }
 
         // Thin separator lines around scroll area
@@ -391,20 +396,25 @@ public class NixStatsConfigScreen extends Screen {
         // The picker pane, left
         ItemStack hoveredItem = picker.render(g, vMouseX, vMouseY);
 
-        // Live preview — anchored to the right edge, vertically centred, shrunk to fit the
-        // room right of the panel when the HUD at its own scale is bigger than that
+        // The preview pane, right: same box as the picker, "Preview" caption at the top
+        g.fill(previewPaneX - 1, boxTop - 1, previewPaneX + sideW + 1, boxTop + sidePaneH + 1, 0xFF555555);
+        g.fill(previewPaneX, boxTop, previewPaneX + sideW, boxTop + sidePaneH, 0xFF1E1E1E);
+        g.centeredText(font, Component.literal("Preview"), previewPaneX + sideW / 2, boxTop + 6, 0xFFAAAAAA);
+
+        // Live preview, centred in the pane below the caption; shrunk to fit when the HUD at
+        // its own scale is bigger than the pane
         int previewW = StatSidebar.computeFrameWPx(tmp, minecraft.font, minecraft, tempScale);
         int previewH = Math.round(StatSidebar.frameH(tmp) * tempScale);
-        int areaX = panelX + panelW + GAP;
-        int areaW = layoutW - MARGIN - areaX;
-        int areaH = layoutH - 2 * MARGIN - 12;            // 12: the "Preview:" caption
-        if (areaW > 0 && previewW > 0 && previewH > 0) {
+        int areaX = previewPaneX + 6;
+        int areaY = boxTop + 20;                          // under the caption
+        int areaW = sideW - 12;
+        int areaH = sidePaneH - 20 - 6;
+        if (areaW > 0 && areaH > 0 && previewW > 0 && previewH > 0) {
             float fit = Math.min(1f, Math.min((float) areaW / previewW, (float) areaH / previewH));
             int drawnW = Math.round(previewW * fit);
             int drawnH = Math.round(previewH * fit);
-            int previewX = layoutW - MARGIN - drawnW;
-            int previewY = Math.max(MARGIN + 12, (layoutH - drawnH) / 2);
-            g.text(font, "Preview:", previewX, previewY - 12, 0xAAAAAA);
+            int previewX = areaX + (areaW - drawnW) / 2;
+            int previewY = areaY + (areaH - drawnH) / 2;
             g.pose().pushMatrix();
             g.pose().translate(previewX, previewY);
             g.pose().scale(fit, fit);
@@ -445,6 +455,15 @@ public class NixStatsConfigScreen extends Screen {
         // A click anywhere outside the rename box keeps the new name
         int wasRenaming = renamingIndex;
         if (renameBox != null && !renameBox.isMouseOver(mouseX, mouseY)) commitRename();
+
+        // The stats list's scrollbar
+        if (!consumed && event.isLeftMouse()) {
+            int barOffset = statsBar.press(mouseX, mouseY, statsScrollOffset);
+            if (barOffset >= 0) {
+                statsScrollOffset = barOffset;
+                return true;
+            }
+        }
 
         // A stat (or combo member) clicked in the picker's grid or list
         if (!consumed && event.isLeftMouse() && picker.contains(mouseX, mouseY)
@@ -565,12 +584,23 @@ public class NixStatsConfigScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (event.isLeftMouse()) {
+            if (statsBar.dragging()) {
+                statsScrollOffset = statsBar.drag(vy(event.y()));
+                return true;
+            }
+            if (picker.mouseDragged(vy(event.y()))) return true;
+        }
         MouseButtonEvent translated = new MouseButtonEvent(vx(event.x()), vy(event.y()), event.buttonInfo());
         return super.mouseDragged(translated, dragX / uiScale, dragY / uiScale);
     }
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (event.isLeftMouse()) {
+            statsBar.release();
+            picker.mouseReleased();
+        }
         MouseButtonEvent translated = new MouseButtonEvent(vx(event.x()), vy(event.y()), event.buttonInfo());
         return super.mouseReleased(translated);
     }

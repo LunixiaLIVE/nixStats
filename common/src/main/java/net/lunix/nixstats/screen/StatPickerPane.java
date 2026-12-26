@@ -42,14 +42,14 @@ import java.util.function.Consumer;
  */
 final class StatPickerPane {
 
-    private static final int COLS       = 9;
+    private static final int MIN_COLS   = 9;
     private static final int CELL_SIZE  = 18;
     private static final int CAT_BAR_H  = 20;
     private static final int TEXT_ROW_H = 13;
     private static final int ADV_INDENT = 10;   // indent of advancements under a namespace header
 
-    /** Width the pane needs: the 9-column grid, its scrollbar, and a little padding. */
-    static final int WIDTH = COLS * CELL_SIZE + 16;
+    /** Narrowest the pane goes: the 9-column grid, its scrollbar, and a little padding. Wider panes get more columns. */
+    static final int WIDTH = MIN_COLS * CELL_SIZE + 16;
 
     // Internal type keys — General sub-types use "general_*" here but store "custom" in StatEntry
     private static final String[] STAT_TYPES = {
@@ -125,6 +125,8 @@ final class StatPickerPane {
 
     private int paneX, paneY, paneW, paneH;
     private int gridX, gridY, gridW, gridH;
+    private int cols = MIN_COLS;    // grid columns, set by init() from the pane's width
+    private final Scrollbar bar = new Scrollbar();   // shared by the grid and the text lists
     private int visibleRows;
     private int scrollOffset = 0;
     private int catBarY;
@@ -301,7 +303,8 @@ final class StatPickerPane {
         paneW = w;
         paneH = h;
 
-        gridW = COLS * CELL_SIZE;
+        cols  = Math.max(MIN_COLS, (w - 16) / CELL_SIZE);   // as many columns as the pane's width holds
+        gridW = cols * CELL_SIZE;
         gridX = x + (w - gridW - 6) / 2;          // centred, leaving room for the scrollbar on the right
 
         catBarY     = y + 4;
@@ -356,6 +359,7 @@ final class StatPickerPane {
 
         gridH       = Math.max(CELL_SIZE, bottom - gridY);
         visibleRows = Math.max(1, gridH / CELL_SIZE);
+        scrollOffset = Math.min(scrollOffset, maxScroll());   // a resize can change the column count, and so the row count
 
         EditBox searchBox = new EditBox(font, gridX, searchY, gridW, 18, Component.literal("Search"));
         searchBox.setMaxLength(64);
@@ -460,7 +464,7 @@ final class StatPickerPane {
 
     private int maxScroll() {
         if (isTextList()) return Math.max(0, displayedCustomStats.size() - textRows());
-        return Math.max(0, (displayedItems.size() + COLS - 1) / COLS - visibleRows);
+        return Math.max(0, (displayedItems.size() + cols - 1) / cols - visibleRows);
     }
 
     /**
@@ -481,7 +485,10 @@ final class StatPickerPane {
         g.centeredText(font, Component.literal(fit(barText, barRoom)), gridX + gridW / 2, catBarY + 6,
                 combo != null ? 0xFF55FF55 : 0xFFFFAA00);
 
-        if (categoryIdx == 0) return null;
+        if (categoryIdx == 0) {
+            bar.set(0, 0, 0, 0, 0);   // no list on the phantom page, so no bar to catch clicks
+            return null;
+        }
 
         if (isTextList()) {
             renderTextList(g, mouseX, mouseY);
@@ -492,11 +499,11 @@ final class StatPickerPane {
         g.fill(gridX - 1, gridY - 1, gridX + gridW + 1, gridY + gh + 1, 0xFF555555);
         g.fill(gridX, gridY, gridX + gridW, gridY + gh, 0xFF181818);
 
-        int startIdx = scrollOffset * COLS;
-        int count    = Math.min(visibleRows * COLS, displayedItems.size() - startIdx);
+        int startIdx = scrollOffset * cols;
+        int count    = Math.min(visibleRows * cols, displayedItems.size() - startIdx);
         ItemStack hoveredStack = null;
         for (int i = 0; i < count; i++) {
-            int col = i % COLS, row = i / COLS;
+            int col = i % cols, row = i / cols;
             int ix = gridX + col * CELL_SIZE + 1;
             int iy = gridY + row * CELL_SIZE + 1;
             boolean hovered = mouseX >= ix && mouseX < ix + CELL_SIZE - 2
@@ -510,15 +517,8 @@ final class StatPickerPane {
             g.item(displayedItems.get(startIdx + i), ix, iy);
         }
 
-        int totalRows = (displayedItems.size() + COLS - 1) / COLS;
-        if (totalRows > visibleRows) {
-            int sbX    = gridX + gridW + 2;
-            int thumbH = Math.max(10, gh * visibleRows / totalRows);
-            int maxOff = totalRows - visibleRows;
-            int thumbY = gridY + (maxOff > 0 ? (gh - thumbH) * scrollOffset / maxOff : 0);
-            g.fill(sbX, gridY, sbX + 4, gridY + gh, 0xFF444444);
-            g.fill(sbX, thumbY, sbX + 4, thumbY + thumbH, 0xFFAAAAAA);
-        }
+        bar.set(gridX + gridW + 2, gridY, gh, visibleRows, (displayedItems.size() + cols - 1) / cols);
+        bar.draw(g, scrollOffset);
         return hoveredStack;
     }
 
@@ -553,15 +553,8 @@ final class StatPickerPane {
             }
         }
 
-        int total = displayedCustomStats.size();
-        if (total > tvr) {
-            int sbX    = gridX + gridW + 2;
-            int thumbH = Math.max(10, gh * tvr / total);
-            int maxOff = total - tvr;
-            int thumbY = gridY + (maxOff > 0 ? (gh - thumbH) * scrollOffset / maxOff : 0);
-            g.fill(sbX, gridY, sbX + 4, gridY + gh, 0xFF444444);
-            g.fill(sbX, thumbY, sbX + 4, thumbY + thumbH, 0xFFAAAAAA);
-        }
+        bar.set(gridX + gridW + 2, gridY, gh, tvr, displayedCustomStats.size());
+        bar.draw(g, scrollOffset);
     }
 
     /** {@code s} shortened with ".." to fit {@code maxPx}, the pane being narrower than some names. */
@@ -575,6 +568,11 @@ final class StatPickerPane {
 
     /** A left click inside the list or grid. Returns true if it hit something. */
     boolean mouseClicked(double mx, double my) {
+        int barOffset = bar.press(mx, my, scrollOffset);
+        if (barOffset >= 0) {
+            scrollOffset = barOffset;
+            return true;
+        }
         if (isTextList()) {
             int count = Math.min(textRows(), displayedCustomStats.size() - scrollOffset);
             for (int i = 0; i < count; i++) {
@@ -607,10 +605,10 @@ final class StatPickerPane {
         }
 
         if (categoryIdx == 0) return false;
-        int startIdx = scrollOffset * COLS;
-        int count    = Math.min(visibleRows * COLS, displayedItems.size() - startIdx);
+        int startIdx = scrollOffset * cols;
+        int count    = Math.min(visibleRows * cols, displayedItems.size() - startIdx);
         for (int i = 0; i < count; i++) {
-            int col = i % COLS, row = i / COLS;
+            int col = i % cols, row = i / cols;
             int ix = gridX + col * CELL_SIZE + 1;
             int iy = gridY + row * CELL_SIZE + 1;
             if (mx >= ix && mx < ix + CELL_SIZE - 2 && my >= iy && my < iy + CELL_SIZE - 2) {
@@ -626,6 +624,15 @@ final class StatPickerPane {
     void mouseScrolled(double scrollY) {
         scrollOffset = Math.max(0, Math.min(maxScroll(), scrollOffset - (int) Math.signum(scrollY)));
     }
+
+    /** A left drag. Moves the list while its scrollbar is held; returns true if it was. */
+    boolean mouseDragged(double my) {
+        if (!bar.dragging()) return false;
+        scrollOffset = bar.drag(my);
+        return true;
+    }
+
+    void mouseReleased() { bar.release(); }
 
     // ── Entries and labels ─────────────────────────────────────────────────
 

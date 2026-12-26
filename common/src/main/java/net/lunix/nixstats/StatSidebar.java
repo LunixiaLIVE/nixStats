@@ -582,6 +582,12 @@ public class StatSidebar {
         int x = cfg.posX < 0 ? ext.guiWidth() - sw - 4 : cfg.posX;
         int y = cfg.posY < 0 ? 4 : cfg.posY;
 
+        // Pull the frame back on screen if any part hangs off (smaller window, bigger GUI scale,
+        // more rows). Draw-time only: the saved spot is kept for when there's room again.
+        // A frame bigger than the screen pins to the top-left.
+        x = Math.max(0, Math.min(ext.guiWidth()  - sw, x));
+        y = Math.max(0, Math.min(ext.guiHeight() - sh, y));
+
         StatSidebar.render(ext, x, y, scale, cfg);
     }
 }
