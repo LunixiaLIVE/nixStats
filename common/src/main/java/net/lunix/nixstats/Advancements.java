@@ -19,26 +19,43 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Client-side advancement reads for the sidebar. Everything comes from the advancement
- * tree the server syncs to the client (vanilla + datapack + modded alike), so datapack
- * advancements are handled with no special-casing. Progress is read from the integrated
- * server in single-player (tick-accurate) and from the synced client map on servers.
+ * Advancement reads for the sidebar and picker, covering vanilla, datapack and modded
+ * advancements alike with no special-casing.
+ *
+ * <p>Unlike stats, which always come from the client's copy, advancements read the
+ * integrated server in single-player: its tree holds every advancement, hidden ones included,
+ * so totals count them all. On a server they come from the client's synced tree and progress,
+ * which only hold what the server has made visible.
+ *
+ * <p>Those single-player reads come from the client thread while the server thread owns
+ * the data. That's safe enough here: the server only adds to a player's progress map when
+ * advancements load (world load, /reload); in play it updates entries in place.
  */
 public final class Advancements {
 
     private Advancements() {}
 
+    /** The integrated server's copy of the player in single-player, or null. */
+    private static ServerPlayer serverPlayer(Minecraft mc) {
+        MinecraftServer srv = mc.getSingleplayerServer();
+        return srv != null && mc.player != null ? srv.getPlayerList().getPlayer(mc.player.getUUID()) : null;
+    }
+
+    /** The client's synced advancements, or null if not connected. */
+    private static ClientAdvancements clientAdvancements(Minecraft mc) {
+        return mc.getConnection() != null ? mc.getConnection().getAdvancements() : null;
+    }
+
     /** The client's advancement tree (all advancements the server has sent), or null if not in a world. */
-    public static AdvancementTree clientTree(Minecraft mc) {
-        if (mc.getConnection() == null) return null;
-        ClientAdvancements ca = mc.getConnection().getAdvancements();
+    private static AdvancementTree clientTree(Minecraft mc) {
+        ClientAdvancements ca = clientAdvancements(mc);
         return ca != null ? ca.tree() : null;
     }
 
     /**
-     * The advancement tree to enumerate from: the integrated server's in single-player (its
-     * data is complete and reliable — the same reason the stat reads prefer it), otherwise the
-     * client's synced tree on multiplayer. Null if neither is available yet.
+     * The advancement tree to enumerate from: the integrated server's in single-player, so
+     * totals count every advancement, hidden ones included; otherwise the client's synced tree,
+     * which only holds what the server has made visible. Null if neither is available yet.
      */
     public static AdvancementTree bestTree(Minecraft mc) {
         MinecraftServer srv = mc.getSingleplayerServer();
@@ -76,15 +93,10 @@ public final class Advancements {
     /** Progress for one advancement: integrated server in single-player, else the synced client map. */
     public static AdvancementProgress progress(Minecraft mc, AdvancementHolder holder) {
         if (holder == null) return null;
-        MinecraftServer srv = mc.getSingleplayerServer();
-        if (srv != null && mc.player != null) {
-            ServerPlayer sp = srv.getPlayerList().getPlayer(mc.player.getUUID());
-            if (sp != null) return sp.getAdvancements().getOrStartProgress(holder);
-        }
-        if (mc.getConnection() == null) return null;
-        ClientAdvancements ca = mc.getConnection().getAdvancements();
-        if (ca == null) return null;
-        return ca.progress().get(holder);
+        ServerPlayer sp = serverPlayer(mc);
+        if (sp != null) return sp.getAdvancements().getOrStartProgress(holder);
+        ClientAdvancements ca = clientAdvancements(mc);
+        return ca != null ? ca.progress().get(holder) : null;
     }
 
     public static boolean isDone(AdvancementProgress p) {
@@ -97,23 +109,24 @@ public final class Advancements {
      * a datapack's namespace, or a mod id) are counted. Returns {@code [done, total]}.
      */
     public static int[] total(Minecraft mc, String namespace) {
-        List<AdvancementHolder> all = displayable(mc);
+        AdvancementTree tree = bestTree(mc);
+        if (tree == null) return new int[]{0, 0};
         boolean scoped = namespace != null && !namespace.isEmpty();
 
         // Resolve the progress source once, so a big tree isn't re-scanned per advancement.
-        ServerPlayer sp = null;
+        ServerPlayer sp = serverPlayer(mc);
         Map<AdvancementHolder, AdvancementProgress> clientProgress = null;
-        MinecraftServer srv = mc.getSingleplayerServer();
-        if (srv != null && mc.player != null) {
-            sp = srv.getPlayerList().getPlayer(mc.player.getUUID());
-        }
-        if (sp == null && mc.getConnection() != null) {
-            ClientAdvancements ca = mc.getConnection().getAdvancements();
+        if (sp == null) {
+            ClientAdvancements ca = clientAdvancements(mc);
             if (ca != null) clientProgress = ca.progress();
         }
 
+        // Straight over the tree, skipping what has no display (recipe unlocks and the like):
+        // this runs every frame per total row, so no list is built just to walk it once.
         int done = 0, tot = 0;
-        for (AdvancementHolder h : all) {
+        for (AdvancementNode node : tree.nodes()) {
+            AdvancementHolder h = node.holder();
+            if (h.value().display().isEmpty()) continue;
             if (scoped && !h.id().getNamespace().equals(namespace)) continue;
             tot++;
             AdvancementProgress p = sp != null
