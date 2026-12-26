@@ -17,10 +17,6 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
-import net.minecraft.world.item.crafting.CraftingRecipe;
-import net.minecraft.world.item.crafting.RecipeHolder;
-import net.minecraft.world.item.crafting.display.SlotDisplay;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -70,14 +66,14 @@ final class StatPickerPane {
     };
 
     // Stat type helpers
-    static boolean isTimeStat(String id) {
+    private static boolean isTimeStat(String id) {
         String path = stripNamespace(id);
         return path.endsWith("_time") || path.startsWith("time_");
     }
-    static boolean isDistanceStat(String id) {
+    private static boolean isDistanceStat(String id) {
         return stripNamespace(id).endsWith("_one_cm");
     }
-    static boolean isCountStat(String id) {
+    private static boolean isCountStat(String id) {
         return !isTimeStat(id) && !isDistanceStat(id);
     }
     private static String stripNamespace(String id) {
@@ -85,13 +81,34 @@ final class StatPickerPane {
         return colon >= 0 ? id.substring(colon + 1) : id;
     }
 
-    // Lazily built from the registry so all stats appear regardless of MC version
-    private static String[][] cachedCounts    = null;
-    private static String[][] cachedDistances = null;
-    private static String[][] cachedTime      = null;
+    /** What a text-list row is, and how it's drawn. */
+    private enum Kind {
+        STAT     (0xFFFFFFFF, false),   // a General stat (id = stat id)
+        TOTAL    (0xFF55FFFF, false),   // a worked-out total, like Total Distance (id = StatEntry.TOTAL_* key)
+        ADV_ALL  (0xFF55FFFF, false),   // every advancement
+        NS       (0xFFFFAA00, false),   // a namespace header; click to fold (id = namespace)
+        NS_ALL   (0xFF55FFFF, true),    // every advancement in one namespace (id = namespace)
+        ADV      (0xFFFFFFFF, true);    // one advancement (id = advancement id)
 
-    private static String[][] buildCustomStats(String category) {
-        List<String[]> result = new ArrayList<>();
+        final int     color;
+        final boolean indented;         // sits under a namespace header
+
+        Kind(int color, boolean indented) {
+            this.color    = color;
+            this.indented = indented;
+        }
+    }
+
+    /** One row of a text list (General stats, Advancements). */
+    private record Row(Kind kind, String id, String text) {}
+
+    // Lazily built from the registry so all stats appear regardless of MC version
+    private static Row[] cachedCounts    = null;
+    private static Row[] cachedDistances = null;
+    private static Row[] cachedTime      = null;
+
+    private static Row[] buildCustomStats(String category) {
+        List<Row> result = new ArrayList<>();
         BuiltInRegistries.CUSTOM_STAT.stream().forEach(rl -> {
             String id = rl.toString();
             boolean include = switch (category) {
@@ -103,11 +120,11 @@ final class StatPickerPane {
             if (include) {
                 String path  = rl.getPath();
                 String label = isDistanceStat(id) ? toLabel(path.substring(0, path.length() - 7)) : toLabel(path);
-                result.add(new String[]{id, label});
+                result.add(new Row(Kind.STAT, id, label));
             }
         });
-        result.sort(Comparator.comparing(a -> a[1]));
-        return result.toArray(new String[0][]);
+        result.sort(Comparator.comparing(Row::text));
+        return result.toArray(new Row[0]);
     }
 
     private final Font                font;
@@ -121,7 +138,7 @@ final class StatPickerPane {
     private String search      = "";             // kept here so it survives the host rebuilding widgets
 
     private List<ItemStack> displayedItems       = new ArrayList<>();
-    private List<String[]>  displayedCustomStats = new ArrayList<>();
+    private List<Row>       displayedRows        = new ArrayList<>();
 
     private int paneX, paneY, paneW, paneH;
     private int gridX, gridY, gridW, gridH;
@@ -130,8 +147,6 @@ final class StatPickerPane {
     private int visibleRows;
     private int scrollOffset = 0;
     private int catBarY;
-
-    private Set<Item> craftableItemsCache = null;
 
     // Namespaces expanded in the advancements tree (empty = everything collapsed by default).
     private final Set<String> expandedAdv = new HashSet<>();
@@ -232,7 +247,7 @@ final class StatPickerPane {
             || t.equals("advancement_individual");
     }
 
-    private String[][] currentTextData() {
+    private Row[] currentTextData() {
         return switch (STAT_TYPES[categoryIdx]) {
             case "general_counts" -> {
                 if (cachedCounts == null) cachedCounts = buildCustomStats("counts");
@@ -246,28 +261,23 @@ final class StatPickerPane {
                 if (cachedTime == null) cachedTime = buildCustomStats("time");
                 yield cachedTime;
             }
-            default -> new String[0][];
+            default -> new Row[0];
         };
     }
 
     /**
-     * The Advancements tab as a collapsible tree. Rows are tagged in slot 0:
-     * <ul>
-     *   <li>{@code "#all"}   — grand total across all namespaces (slot 2 = display text)</li>
-     *   <li>{@code "#ns"}    — namespace header (slot 1 = namespace, slot 2 = display text)</li>
-     *   <li>{@code "#nsall"} — total for one namespace (slot 1 = namespace)</li>
-     *   <li>{@code "#adv"}   — an advancement (slot 1 = id, slot 2 = title)</li>
-     * </ul>
-     * A search auto-expands every group and hides the total rows (you're hunting a specific one).
+     * The Advancements tab as a collapsible tree: the grand total, then per namespace a
+     * header, its own total and its advancements. A search auto-expands every group and
+     * hides the total rows (you're hunting a specific one).
      */
-    private List<String[]> buildGroupedAdvRows(String search) {
-        List<String[]> rows = new ArrayList<>();
+    private List<Row> buildGroupedAdvRows(String search) {
+        List<Row> rows = new ArrayList<>();
         boolean searching = !search.isEmpty();
         Map<String, List<String[]>> grouped = Advancements.groupedByNamespace(Minecraft.getInstance());
 
         // Grand total first — a running count across every namespace.
         if (!searching && !grouped.isEmpty())
-            rows.add(new String[]{"#all", "", "All Advancements"});
+            rows.add(new Row(Kind.ADV_ALL, "", "All Advancements"));
 
         for (Map.Entry<String, List<String[]>> e : grouped.entrySet()) {
             String ns = e.getKey();
@@ -280,11 +290,11 @@ final class StatPickerPane {
             }
             if (items.isEmpty()) continue;
             boolean collapsed = !searching && !expandedAdv.contains(ns);
-            rows.add(new String[]{"#ns", ns, (collapsed ? "+ " : "- ") + toLabel(ns) + " (" + items.size() + ")"});
+            rows.add(new Row(Kind.NS, ns, (collapsed ? "+ " : "- ") + toLabel(ns) + " (" + items.size() + ")"));
             if (!collapsed) {
                 // First entry under a namespace is its own total.
-                if (!searching) rows.add(new String[]{"#nsall", ns, "All"});
-                for (String[] it : items) rows.add(new String[]{"#adv", it[0], it[1]});
+                if (!searching) rows.add(new Row(Kind.NS_ALL, ns, "All"));
+                for (String[] it : items) rows.add(new Row(Kind.ADV, it[0], it[1]));
             }
         }
         return rows;
@@ -359,7 +369,6 @@ final class StatPickerPane {
 
         gridH       = Math.max(CELL_SIZE, bottom - gridY);
         visibleRows = Math.max(1, gridH / CELL_SIZE);
-        scrollOffset = Math.min(scrollOffset, maxScroll());   // a resize can change the column count, and so the row count
 
         EditBox searchBox = new EditBox(font, gridX, searchY, gridW, 18, Component.literal("Search"));
         searchBox.setMaxLength(64);
@@ -373,6 +382,7 @@ final class StatPickerPane {
         add.accept(searchBox);
 
         updateDisplayedItems();
+        // After the list is rebuilt: a resize can change the column count, and so the row count
         scrollOffset = Math.max(0, Math.min(maxScroll(), scrollOffset));
     }
 
@@ -383,26 +393,26 @@ final class StatPickerPane {
             displayedItems = List.of();
             // Individual advancements render as a collapsible per-namespace tree.
             if (STAT_TYPES[categoryIdx].equals("advancement_individual")) {
-                displayedCustomStats = buildGroupedAdvRows(search);
+                displayedRows = buildGroupedAdvRows(search);
                 return;
             }
-            displayedCustomStats = new ArrayList<>();
+            displayedRows = new ArrayList<>();
             // Distances get a total row first, like All Advancements; hidden while searching.
             if (combo == null && search.isEmpty() && STAT_TYPES[categoryIdx].equals("general_distances"))
-                displayedCustomStats.add(new String[]{"#total", StatEntry.TOTAL_DISTANCE,
-                        StatEntry.total(StatEntry.TOTAL_DISTANCE).label});
+                displayedRows.add(new Row(Kind.TOTAL, StatEntry.TOTAL_DISTANCE,
+                        StatEntry.total(StatEntry.TOTAL_DISTANCE).label));
             String comboFormat = combo != null ? formatProbe(combo.targetId) : null;
-            for (String[] stat : currentTextData()) {
-                if (comboFormat != null && !comboFormat.equals(formatProbe(stat[0]))) continue;
-                if (search.isEmpty() || stat[1].toLowerCase().contains(search) || stat[0].contains(search))
-                    displayedCustomStats.add(stat);
+            for (Row row : currentTextData()) {
+                if (comboFormat != null && !comboFormat.equals(formatProbe(row.id()))) continue;
+                if (search.isEmpty() || row.text().toLowerCase().contains(search) || row.id().contains(search))
+                    displayedRows.add(row);
             }
             return;
         }
 
         if (categoryIdx == 0) {
             displayedItems = List.of();
-            displayedCustomStats = List.of();
+            displayedRows  = List.of();
             return;
         }
 
@@ -410,26 +420,10 @@ final class StatPickerPane {
         boolean isEntity  = type.startsWith("entity_");
         boolean isBlock   = type.equals("block_mined");
         boolean isBroken  = type.equals("item_broken");
-        boolean isCrafted = type.equals("item_crafted");
 
-        if (isCrafted && craftableItemsCache == null) {
-            var mc  = net.minecraft.client.Minecraft.getInstance();
-            var srv = mc.getSingleplayerServer();
-            if (srv != null) {
-                craftableItemsCache = new HashSet<>();
-                for (RecipeHolder<?> h : srv.getRecipeManager().getRecipes()) {
-                    if (!(h.value() instanceof CraftingRecipe cr)) continue;
-                    for (var disp : cr.display()) {
-                        SlotDisplay sd = disp.result();
-                        if (sd instanceof SlotDisplay.ItemStackSlotDisplay isd) {
-                            Item it = isd.stack().item().value();
-                            if (it != Items.AIR) craftableItemsCache.add(it);
-                        }
-                    }
-                }
-            }
-        }
-
+        // Crafted lists every item but spawn eggs, the same as Used, Picked Up and Dropped:
+        // a server doesn't send its recipes to the client, so there's no list of craftable
+        // items to go by, and an item that was never crafted just reads 0.
         displayedItems = BuiltInRegistries.ITEM.stream()
             .filter(i -> i != Items.AIR)
             .filter(i -> {
@@ -440,19 +434,13 @@ final class StatPickerPane {
                     && bi.getBlock().defaultDestroyTime() >= 0
                     && bi.getBlock().defaultDestroyTime() < 3_600_000;
                 if (isBroken)  return new ItemStack(i).isDamageableItem();
-                if (isCrafted) {
-                    if (craftableItemsCache != null) return craftableItemsCache.contains(i);
-                    return !(i instanceof BlockItem) && !id.getPath().endsWith("_spawn_egg");
-                }
                 return !id.getPath().endsWith("_spawn_egg");
             })
-            .filter(i -> {
-                if (search.isEmpty()) return true;
-                Identifier id = BuiltInRegistries.ITEM.getKey(i);
-                return id != null && (id.getPath().contains(search)
-                    || i.getDescriptionId().toLowerCase().contains(search));
-            })
             .map(ItemStack::new)
+            // The name as shown in game (any language), or the id: "block of diamond" and "diamond_block" both work
+            .filter(st -> search.isEmpty()
+                || st.getHoverName().getString().toLowerCase().contains(search)
+                || BuiltInRegistries.ITEM.getKey(st.getItem()).getPath().contains(search))
             .toList();
     }
 
@@ -463,7 +451,7 @@ final class StatPickerPane {
     }
 
     private int maxScroll() {
-        if (isTextList()) return Math.max(0, displayedCustomStats.size() - textRows());
+        if (isTextList()) return Math.max(0, displayedRows.size() - textRows());
         return Math.max(0, (displayedItems.size() + cols - 1) / cols - visibleRows);
     }
 
@@ -529,39 +517,27 @@ final class StatPickerPane {
         g.fill(gridX - 1, gridY - 1, gridX + gridW + 1, gridY + gh + 1, 0xFF555555);
         g.fill(gridX, gridY, gridX + gridW, gridY + gh, 0xFF181818);
 
-        int count = Math.min(tvr, displayedCustomStats.size() - scrollOffset);
+        int count = Math.min(tvr, displayedRows.size() - scrollOffset);
         for (int i = 0; i < count; i++) {
-            String[] stat = displayedCustomStats.get(scrollOffset + i);
+            Row row = displayedRows.get(scrollOffset + i);
             int ry = gridY + i * TEXT_ROW_H;
             boolean hovered = mouseX >= gridX && mouseX < gridX + gridW
                            && mouseY >= ry && mouseY < ry + TEXT_ROW_H;
             if (hovered) g.fill(gridX, ry, gridX + gridW, ry + TEXT_ROW_H, 0x60FFFFFF);
-            if (stat.length < 3 && isComboMember(stat[0]))
+            if (row.kind() == Kind.STAT && isComboMember(row.id()))
                 g.fill(gridX, ry, gridX + gridW, ry + TEXT_ROW_H, 0x8055FF55);
-            String kind = stat.length >= 3 ? stat[0] : "";
-            switch (kind) {
-                case "#all", "#total" -> // Grand total — aqua, flush left.
-                    g.text(font, Component.literal(fit(stat[2], gridW - 6)), gridX + 3, ry + 2, 0xFF55FFFF);
-                case "#ns"    -> // Namespace header — gold, flush left.
-                    g.text(font, Component.literal(fit(stat[2], gridW - 6)), gridX + 3, ry + 2, 0xFFFFAA00);
-                case "#nsall" -> // Namespace total — aqua, indented.
-                    g.text(font, Component.literal(fit(stat[2], gridW - 6 - ADV_INDENT)), gridX + 3 + ADV_INDENT, ry + 2, 0xFF55FFFF);
-                case "#adv"   -> // Advancement — white, indented.
-                    g.text(font, Component.literal(fit(stat[2], gridW - 6 - ADV_INDENT)), gridX + 3 + ADV_INDENT, ry + 2, 0xFFFFFFFF);
-                default       -> // Flat text-list rows (General stats).
-                    g.text(font, Component.literal(fit(stat[1], gridW - 6)), gridX + 3, ry + 2, 0xFFFFFFFF);
-            }
+            int indent = row.kind().indented ? ADV_INDENT : 0;
+            g.text(font, Component.literal(fit(row.text(), gridW - 6 - indent)), gridX + 3 + indent, ry + 2, row.kind().color);
         }
 
-        bar.set(gridX + gridW + 2, gridY, gh, tvr, displayedCustomStats.size());
+        bar.set(gridX + gridW + 2, gridY, gh, tvr, displayedRows.size());
         bar.draw(g, scrollOffset);
     }
 
     /** {@code s} shortened with ".." to fit {@code maxPx}, the pane being narrower than some names. */
     private String fit(String s, int maxPx) {
         if (font.width(s) <= maxPx) return s;
-        while (!s.isEmpty() && font.width(s + "..") > maxPx) s = s.substring(0, s.length() - 1);
-        return s + "..";
+        return font.plainSubstrByWidth(s, maxPx - font.width("..")) + "..";
     }
 
     // ── Input ──────────────────────────────────────────────────────────────
@@ -574,29 +550,29 @@ final class StatPickerPane {
             return true;
         }
         if (isTextList()) {
-            int count = Math.min(textRows(), displayedCustomStats.size() - scrollOffset);
+            int count = Math.min(textRows(), displayedRows.size() - scrollOffset);
             for (int i = 0; i < count; i++) {
                 int ry = gridY + i * TEXT_ROW_H;
                 if (mx >= gridX && mx < gridX + gridW && my >= ry && my < ry + TEXT_ROW_H) {
-                    String[] stat = displayedCustomStats.get(scrollOffset + i);
+                    Row row = displayedRows.get(scrollOffset + i);
                     if (combo != null) {
-                        if (stat.length < 3) toggleComboMember(stat[0]);
+                        if (row.kind() == Kind.STAT) toggleComboMember(row.id());
                         return true;
                     }
-                    String kind = stat.length >= 3 ? stat[0] : "";
                     // Namespace header: toggle collapse.
-                    if ("#ns".equals(kind)) {
-                        if (!expandedAdv.remove(stat[1])) expandedAdv.add(stat[1]);
+                    if (row.kind() == Kind.NS) {
+                        if (!expandedAdv.remove(row.id())) expandedAdv.add(row.id());
                         updateDisplayedItems();
                         scrollOffset = Math.min(scrollOffset, maxScroll());
                         return true;
                     }
-                    onPick.accept(switch (kind) {
-                        case "#all"   -> new StatEntry("advancement_total", null, "Advancements");
-                        case "#total" -> StatEntry.total(stat[1]);
-                        case "#nsall" -> new StatEntry("advancement_total", stat[1], toLabel(stat[1]));
-                        case "#adv"   -> new StatEntry("advancement", stat[1], stat[2]);
-                        default       -> new StatEntry("custom", stat[0], stat[1]);
+                    onPick.accept(switch (row.kind()) {
+                        case ADV_ALL -> new StatEntry("advancement_total", null, "Advancements");
+                        case TOTAL   -> StatEntry.total(row.id());
+                        case NS_ALL  -> new StatEntry("advancement_total", row.id(), toLabel(row.id()));
+                        case ADV     -> new StatEntry("advancement", row.id(), row.text());
+                        case STAT    -> new StatEntry("custom", row.id(), row.text());
+                        case NS      -> throw new IllegalStateException();   // handled above
                     });
                     return true;
                 }
@@ -677,8 +653,8 @@ final class StatPickerPane {
     /** The label a fresh entry for this target would get, as if it had been picked on its own. */
     private String labelFor(String type, String targetId) {
         if (type.startsWith("general_")) {
-            for (String[] row : currentTextData())
-                if (row[0].equals(targetId)) return row[1];
+            for (Row row : currentTextData())
+                if (row.id().equals(targetId)) return row.text();
             return targetId;
         }
         Identifier id = Identifier.tryParse(targetId);
