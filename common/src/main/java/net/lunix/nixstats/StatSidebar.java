@@ -8,7 +8,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stat;
 import net.minecraft.stats.StatFormatter;
 import net.minecraft.stats.StatType;
@@ -232,17 +231,11 @@ public class StatSidebar {
     }
 
     /**
-     * Where stat values come from: in singleplayer the integrated server's own counter (always
-     * current), otherwise the client's copy, kept fresh by the periodic stats request.
+     * Where stat values come from: the client's copy, refreshed every syncInterval seconds by
+     * the stats request in NixStatsClient. Singleplayer and servers work the same way.
      */
-    static StatsCounter liveStats(Minecraft mc) {
-        if (mc.player == null) return null;
-        var srv = mc.getSingleplayerServer();
-        if (srv != null) {
-            ServerPlayer sp = srv.getPlayerList().getPlayer(mc.player.getUUID());
-            if (sp != null) return sp.getStats();
-        }
-        return mc.player.getStats();
+    static StatsCounter clientStats(Minecraft mc) {
+        return mc.player != null ? mc.player.getStats() : null;
     }
 
     public static int readStatValue(StatEntry entry, Minecraft mc) {
@@ -255,7 +248,7 @@ public class StatSidebar {
         if ("advancement_total".equals(entry.statType)) {
             return Advancements.total(mc, entry.targetId)[0];
         }
-        StatsCounter stats = liveStats(mc);
+        StatsCounter stats = clientStats(mc);
         if (stats == null) return 0;
         boolean session = entry.showsSession(NixStatsConfig.get().sessionView);
         if (session) {

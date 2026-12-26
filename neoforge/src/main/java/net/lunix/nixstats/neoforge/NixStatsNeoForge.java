@@ -2,7 +2,6 @@ package net.lunix.nixstats.neoforge;
 
 import net.lunix.nixstats.NixStatsClient;
 import net.lunix.nixstats.StatSidebar;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import net.neoforged.api.distmarker.Dist;
@@ -37,9 +36,8 @@ public class NixStatsNeoForge {
     }
 
     private void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
-        KeyMapping key = NixStatsClient.createConfigKey();
         event.registerCategory(NixStatsClient.getConfigCategory());
-        event.register(key);
+        event.register(NixStatsClient.createConfigKey());
         event.register(NixStatsClient.createToggleKey());
         event.register(NixStatsClient.createSessionViewKey());
         event.register(NixStatsClient.createSessionResetKey());

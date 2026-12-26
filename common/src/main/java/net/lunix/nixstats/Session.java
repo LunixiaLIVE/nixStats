@@ -30,18 +30,14 @@ public final class Session {
             start = null;
         }
         if (start != null || conn == null) return;
-        StatsCounter stats = StatSidebar.liveStats(mc);
+        StatsCounter stats = StatSidebar.clientStats(mc);
         // Play time counts up from the moment you join, so above 0 means the server's stats
         // have arrived. A snapshot taken before that would count all-time totals as this session.
         if (stats == null || stats.getValue(Stats.CUSTOM.get(Stats.PLAY_TIME)) <= 0) return;
-        try {
-            Map<Stat<?>, Integer> snap = new HashMap<>();
-            for (StatType<?> type : BuiltInRegistries.STAT_TYPE)
-                for (Stat<?> s : type) snap.put(s, stats.getValue(s));
-            start = snap;
-        } catch (RuntimeException e) {
-            // Singleplayer: the integrated server added a stat mid-snapshot. Try again next tick.
-        }
+        Map<Stat<?>, Integer> snap = new HashMap<>();
+        for (StatType<?> type : BuiltInRegistries.STAT_TYPE)
+            for (Stat<?> s : type) snap.put(s, stats.getValue(s));
+        start = snap;
     }
 
     /** Start the session over from the stats as they are now (taken on the next tick). */

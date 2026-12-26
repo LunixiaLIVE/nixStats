@@ -8,8 +8,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -25,6 +23,7 @@ public final class NixStatsClient {
 
     private static int lastRemaining = PHANTOM_THRESHOLD;
     private static int syncTick      = 0;
+    private static Object syncConnection;   // the connection the sync timer belongs to
     private static KeyMapping openConfigKey;
     private static KeyMapping toggleHudKey;
     private static KeyMapping sessionViewKey;
@@ -38,8 +37,9 @@ public final class NixStatsClient {
         return lastRemaining;
     }
 
+    /** The shared "nixStats" keybind category. NeoForge registers it with its key event. */
     public static KeyMapping.Category getConfigCategory() {
-        return configCategory;
+        return category();
     }
 
     public static void loadConfig(java.nio.file.Path configDir) {
@@ -47,46 +47,31 @@ public final class NixStatsClient {
         NixStatsConfig.load();
     }
 
-    /** Build the (unbound) config keybind + its category. The platform registers it. */
+    /** Build the (unbound) open-config keybind. The platform registers it. */
     public static KeyMapping createConfigKey() {
-        configCategory = KeyMapping.Category.register(
-            Identifier.fromNamespaceAndPath(MOD_ID, "config")
-        );
-        openConfigKey = new KeyMapping(
-            "key.nixstats.config",
-            InputConstants.UNKNOWN.getValue(),
-            configCategory
-        );
+        openConfigKey = new KeyMapping("key.nixstats.config", InputConstants.UNKNOWN.getValue(), category());
         return openConfigKey;
     }
 
-    /** Build the (unbound) show/hide keybind. Shares the config category; the platform registers it. */
+    /** Build the (unbound) show/hide keybind. The platform registers it. */
     public static KeyMapping createToggleKey() {
-        if (configCategory == null) {
-            configCategory = KeyMapping.Category.register(
-                Identifier.fromNamespaceAndPath(MOD_ID, "config")
-            );
-        }
-        toggleHudKey = new KeyMapping(
-            "key.nixstats.toggle",
-            InputConstants.UNKNOWN.getValue(),
-            configCategory
-        );
+        toggleHudKey = new KeyMapping("key.nixstats.toggle", InputConstants.UNKNOWN.getValue(), category());
         return toggleHudKey;
     }
 
-    /** Build the (unbound) Total/Session view toggle. Shares the config category; the platform registers it. */
+    /** Build the (unbound) Total/Session view toggle. The platform registers it. */
     public static KeyMapping createSessionViewKey() {
         sessionViewKey = new KeyMapping("key.nixstats.session_view", InputConstants.UNKNOWN.getValue(), category());
         return sessionViewKey;
     }
 
-    /** Build the (unbound) Reset Session key. Shares the config category; the platform registers it. */
+    /** Build the (unbound) Reset Session key. The platform registers it. */
     public static KeyMapping createSessionResetKey() {
         sessionResetKey = new KeyMapping("key.nixstats.session_reset", InputConstants.UNKNOWN.getValue(), category());
         return sessionResetKey;
     }
 
+    /** The "nixStats" keybind category, made once on first use, whichever caller asks first. */
     private static KeyMapping.Category category() {
         if (configCategory == null) {
             configCategory = KeyMapping.Category.register(
@@ -102,26 +87,20 @@ public final class NixStatsClient {
 
         Session.tick(client);
 
-        // Phantom timer: read server-side in singleplayer for tick-accurate value
-        MinecraftServer srv = client.getSingleplayerServer();
-        if (srv != null) {
-            ServerPlayer sp = srv.getPlayerList().getPlayer(client.player.getUUID());
-            int ticksSinceRest = sp != null
-                ? sp.getStats().getValue(Stats.CUSTOM.get(Stats.TIME_SINCE_REST))
-                : client.player.getStats().getValue(Stats.CUSTOM.get(Stats.TIME_SINCE_REST));
-            lastRemaining = Math.max(0, PHANTOM_THRESHOLD - ticksSinceRest);
-        } else {
-            int ticksSinceRest = client.player.getStats().getValue(Stats.CUSTOM.get(Stats.TIME_SINCE_REST));
-            lastRemaining = Math.max(0, PHANTOM_THRESHOLD - ticksSinceRest);
-        }
+        // Phantom timer: from the client's copy, like every other stat
+        int ticksSinceRest = StatSidebar.clientStats(client).getValue(Stats.CUSTOM.get(Stats.TIME_SINCE_REST));
+        lastRemaining = Math.max(0, PHANTOM_THRESHOLD - ticksSinceRest);
 
-        // Periodically push REQUEST_STATS to keep all client-side stats fresh.
-        if (client.getConnection() != null &&
-            ++syncTick >= NixStatsConfig.get().syncInterval * 20) {
-            syncTick = 0;
-            client.getConnection().send(
-                new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.REQUEST_STATS)
-            );
+        // Ask for stats on joining (singleplayer or server), then every syncInterval seconds.
+        // Floor of 1s: a hand-edited config of 0 would otherwise request every tick.
+        var conn = client.getConnection();
+        if (conn != null) {
+            boolean joined = conn != syncConnection;
+            syncConnection = conn;
+            if (joined || ++syncTick >= Math.max(1, NixStatsConfig.get().syncInterval) * 20) {
+                syncTick = 0;
+                conn.send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.REQUEST_STATS));
+            }
         }
 
         if (openConfigKey != null && openConfigKey.consumeClick()) {

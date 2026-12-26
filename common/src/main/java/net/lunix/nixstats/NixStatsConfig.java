@@ -7,13 +7,20 @@ import java.io.Reader;
 import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class NixStatsConfig {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static Path CONFIG_PATH;
+    private static final Logger LOGGER = LoggerFactory.getLogger("nixStats");
+    private static final DateTimeFormatter BAD_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
     /** Set by the loader entrypoint (Fabric/NeoForge) before load()/save() are used. */
     public static void init(Path configDir) {
@@ -116,6 +123,16 @@ public class NixStatsConfig {
                 instance.hudOpacity = Math.max(0f, Math.min(1f, instance.hudOpacity));
                 if (instance.stats.isEmpty())      instance.stats.add(StatEntry.phantom());
             } catch (Exception e) {
+                // Keep the unreadable file instead of saving defaults over it. Each failure gets
+                // its own timestamped name, so a second one never overwrites the first.
+                Path bad = CONFIG_PATH.resolveSibling(
+                        "nixstats.json." + LocalDateTime.now().format(BAD_STAMP) + ".bad");
+                try {
+                    Files.move(CONFIG_PATH, bad);
+                    LOGGER.warn("Could not read {}, moved it to {} and loaded defaults", CONFIG_PATH, bad.getFileName(), e);
+                } catch (Exception moveErr) {
+                    LOGGER.warn("Could not read {} or move it aside; loading defaults", CONFIG_PATH, e);
+                }
                 instance = defaultConfig();
             }
         } else {
