@@ -1,29 +1,32 @@
 package net.lunix.nixstats;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.lunix.nixstats.screen.NixStatsConfigScreen;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.stats.Stats;
-import com.mojang.blaze3d.platform.InputConstants;
+
+import java.nio.file.Path;
 
 /**
  * Common (loader-agnostic) client logic for nixStats. No mod-loader API here —
  * the Fabric and NeoForge entrypoints wire their native client events and call
- * these handlers. No Architectury runtime dependency.
+ * these handlers.
  */
 public final class NixStatsClient {
 
     public static final String MOD_ID = "nixstats";
-    public static final int PHANTOM_THRESHOLD = 72000;
+    public static final int PHANTOM_THRESHOLD = 72000;   // ticks awake before phantoms can spawn (3 in-game days)
 
     private static int lastRemaining = PHANTOM_THRESHOLD;
     private static int syncTick      = 0;
-    private static Object syncConnection;   // the connection the sync timer belongs to
+    private static ClientPacketListener syncConnection;   // the connection the sync timer belongs to
     private static KeyMapping openConfigKey;
     private static KeyMapping toggleHudKey;
     private static KeyMapping sessionViewKey;
@@ -42,7 +45,7 @@ public final class NixStatsClient {
         return category();
     }
 
-    public static void loadConfig(java.nio.file.Path configDir) {
+    public static void loadConfig(Path configDir) {
         NixStatsConfig.init(configDir);
         NixStatsConfig.load();
     }
@@ -93,7 +96,7 @@ public final class NixStatsClient {
 
         // Ask for stats on joining (singleplayer or server), then every syncInterval seconds.
         // Floor of 1s: a hand-edited config of 0 would otherwise request every tick.
-        var conn = client.getConnection();
+        ClientPacketListener conn = client.getConnection();
         if (conn != null) {
             boolean joined = conn != syncConnection;
             syncConnection = conn;
