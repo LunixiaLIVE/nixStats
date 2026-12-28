@@ -46,7 +46,7 @@ public class StatSidebar {
      * is always exactly as big as what gets drawn in it.
      */
     private record Layout(float trs, int b, int th, int rh, int padLPx, int iconSlotPx, int iconGapPx,
-                          int rightPadPx, int maxLabelPx, String[] labels, String[] values, int[] colors,
+                          int rightPadPx, String title, String[] labels, String[] values, int[] colors,
                           int w, int h) {}
 
     private static Layout layout(NixStatsConfig cfg, Font font, Minecraft mc, float scale) {
@@ -66,7 +66,8 @@ public class StatSidebar {
         for (int i = 0; i < n; i++) {
             StatEntry e = stats.get(i);
             int raw   = readStatValue(e, mc);
-            labels[i] = StatEntry.displayLabel(e, cfg.statNameMode);
+            String label = StatEntry.displayLabel(e, cfg.statNameMode);
+            labels[i] = label != null ? label : "";   // a hand-edited config can leave a label null
             values[i] = displayValue(e, raw, cfg.abbreviateValues);
             colors[i] = getValueColor(e, raw, cfg);
             maxLabelPx = Math.max(maxLabelPx, labelColPx(font, labels[i], cfg, trs));
@@ -75,10 +76,11 @@ public class StatSidebar {
 
         int col1Px = padLPx + iconSlotPx + iconGapPx + labelColTotalPx(cfg, maxLabelPx, scale);
         int col2Px = maxValuePx + rightPadPx;
-        int minW   = 2 * b + Math.round(font.width(hudTitle(cfg)) * trs) + Math.round(TITLE_PAD * scale);
+        String title = hudTitle(cfg);
+        int minW   = 2 * b + Math.round(font.width(title) * trs) + Math.round(TITLE_PAD * scale);
         int w      = Math.max(minW, 2 * b + col1Px + col2Px);
         return new Layout(trs, b, titlePx(scale), rowPx(scale), padLPx, iconSlotPx, iconGapPx,
-                rightPadPx, maxLabelPx, labels, values, colors, w, frameHPx(cfg, scale));
+                rightPadPx, title, labels, values, colors, w, frameHPx(cfg, scale));
     }
 
     private static int borderPx(float scale) { return Math.max(1, Math.round(BORDER * scale)); }
@@ -130,7 +132,7 @@ public class StatSidebar {
         g.fill(x + b, y + b, x + sw - b, y + b + th, withOpacity(COL_TITLE_BG, op));
 
         // Title text (centered)
-        String titleStr = hudTitle(cfg);
+        String titleStr = l.title();
         float tfw = font.width(titleStr) * trs;
         float tfx = x + b + (sw - 2 * b - tfw) / 2f;
         float tfy = y + b + (th - 8f * trs) / 2f;
@@ -166,8 +168,9 @@ public class StatSidebar {
 
             float textY = rowY + (rh - 8f * trs) / 2f;
 
-            // Label (col1; truncation is safety only; blank under Show None)
-            String labelStr = truncate(font, l.labels()[i], l.maxLabelPx(), trs);
+            // Label (col1; blank under Show None). The column is sized to the widest label, so
+            // every label fits.
+            String labelStr = l.labels()[i];
             if (!labelStr.isEmpty())
                 renderScaledText(g, font, labelStr, textX, textY, trs, COL_LABEL);
 
@@ -197,17 +200,6 @@ public class StatSidebar {
         return Math.round((font.width(label) + cfg.labelPad) * trs);
     }
 
-    private static String truncate(Font font, String label, int maxPx, float scale) {
-        if (label == null) return "";
-        int maxUnscaled = (int)(maxPx / scale);
-        if (maxUnscaled <= 0) return "";
-        if (font.width(label) <= maxUnscaled) return label;
-        String t = label;
-        while (!t.isEmpty() && font.width(t + "..") > maxUnscaled)
-            t = t.substring(0, t.length() - 1);
-        return t + "..";
-    }
-
     /** Scale a color's alpha channel by op (0..1), leaving RGB intact. */
     private static int withOpacity(int argb, float op) {
         int a = Math.round(((argb >>> 24) & 0xFF) * op);
@@ -219,7 +211,7 @@ public class StatSidebar {
      * one row follows it, so whoever is watching knows those numbers are this session's.
      */
     private static String hudTitle(NixStatsConfig cfg) {
-        String title = cfg.sidebarTitle != null ? cfg.sidebarTitle : "nixStats";
+        String title = cfg.sidebarTitle;
         if (!cfg.sessionView || cfg.stats == null) return title;
         for (StatEntry e : cfg.stats)
             if (e.mode == null && e.supportsSession()) return title + " (Session)";
