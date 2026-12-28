@@ -5,6 +5,7 @@ import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -19,6 +20,7 @@ import net.minecraft.world.item.Items;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public class StatSidebar {
@@ -33,6 +35,9 @@ public class StatSidebar {
     private static final int LABEL_GAP  = 4;    // after the label column, when it has any labels
     private static final int RIGHT_PAD  = 4;    // after the value column
     private static final int BOTTOM_PAD = 2;    // under the last row
+
+    /** Gap between an auto-placed HUD (posX/posY of -1) and the top-right screen corner. */
+    public static final int CORNER_MARGIN = 4;
 
     private static final int COL_BORDER   = 0xFF636363;
     private static final int COL_BG       = 0xFF1E1E1E;
@@ -255,51 +260,8 @@ public class StatSidebar {
 
     /** One block/item/mob/General stat's value for a single target id. */
     private static int singleValue(StatsCounter stats, String statType, String targetId) {
-        Identifier loc = Identifier.tryParse(targetId);
-        if (loc == null) return 0;
-        try {
-            return switch (statType) {
-                case StatEntry.TYPE_BLOCK_MINED -> {
-                    var opt = BuiltInRegistries.BLOCK.getOptional(loc);
-                    yield opt.isPresent() ? stats.getValue(Stats.BLOCK_MINED.get(opt.get())) : 0;
-                }
-                case StatEntry.TYPE_ITEM_USED -> {
-                    var opt = BuiltInRegistries.ITEM.getOptional(loc);
-                    yield opt.isPresent() ? stats.getValue(Stats.ITEM_USED.get(opt.get())) : 0;
-                }
-                case StatEntry.TYPE_ITEM_CRAFTED -> {
-                    var opt = BuiltInRegistries.ITEM.getOptional(loc);
-                    yield opt.isPresent() ? stats.getValue(Stats.ITEM_CRAFTED.get(opt.get())) : 0;
-                }
-                case StatEntry.TYPE_ITEM_BROKEN -> {
-                    var opt = BuiltInRegistries.ITEM.getOptional(loc);
-                    yield opt.isPresent() ? stats.getValue(Stats.ITEM_BROKEN.get(opt.get())) : 0;
-                }
-                case StatEntry.TYPE_ITEM_PICKED_UP -> {
-                    var opt = BuiltInRegistries.ITEM.getOptional(loc);
-                    yield opt.isPresent() ? stats.getValue(Stats.ITEM_PICKED_UP.get(opt.get())) : 0;
-                }
-                case StatEntry.TYPE_ITEM_DROPPED -> {
-                    var opt = BuiltInRegistries.ITEM.getOptional(loc);
-                    yield opt.isPresent() ? stats.getValue(Stats.ITEM_DROPPED.get(opt.get())) : 0;
-                }
-                case StatEntry.TYPE_ENTITY_KILLED -> {
-                    var opt = BuiltInRegistries.ENTITY_TYPE.getOptional(loc);
-                    yield opt.isPresent() ? stats.getValue(Stats.ENTITY_KILLED.get(opt.get())) : 0;
-                }
-                case StatEntry.TYPE_ENTITY_KILLED_BY -> {
-                    var opt = BuiltInRegistries.ENTITY_TYPE.getOptional(loc);
-                    yield opt.isPresent() ? stats.getValue(Stats.ENTITY_KILLED_BY.get(opt.get())) : 0;
-                }
-                case StatEntry.TYPE_CUSTOM -> {
-                    var opt = BuiltInRegistries.CUSTOM_STAT.getOptional(loc);
-                    yield opt.isPresent() ? stats.getValue(Stats.CUSTOM.get(opt.get())) : 0;
-                }
-                default -> 0;
-            };
-        } catch (Exception e) {
-            return 0;
-        }
+        Stat<?> stat = resolveStat(statType, targetId);
+        return stat != null ? stats.getValue(stat) : 0;
     }
 
     /** Last good value of each total, keyed by what it adds up (and whether it's the session one). */
@@ -326,7 +288,7 @@ public class StatSidebar {
                 case StatEntry.TOTAL_DISTANCE     -> {
                     long cm = 0;
                     for (Stat<Identifier> s : Stats.CUSTOM)
-                        if (s.getValue().getPath().endsWith("_one_cm")) cm += stats.getValue(s);
+                        if (StatEntry.isDistanceStat(s.getValue().toString())) cm += stats.getValue(s);
                     yield cm;
                 }
                 // Every death counts in Deaths; only those with a killer also count in Killed By.
@@ -375,7 +337,7 @@ public class StatSidebar {
         if (StatEntry.TYPE_PHANTOM.equals(entry.statType)) {
             if (raw <= 0) return "0:00";
             int secs = raw / 20;
-            return String.format("%d:%02d", secs / 60, secs % 60);
+            return String.format(Locale.ROOT, "%d:%02d", secs / 60, secs % 60);
         }
         // Individual advancement: use Minecraft's own progress text ("12/50"), a check mark when done.
         // This matches the vanilla advancements screen exactly.
@@ -389,7 +351,7 @@ public class StatSidebar {
                 String s = t.getString();
                 if (!s.isEmpty()) return s;          // e.g. "12/50" for multi-criteria
             }
-            return "✗";                          // ✗
+            return "✗";
         }
         // Advancement total (grand or per-namespace): done/total.
         if (StatEntry.TYPE_ADVANCEMENT_TOTAL.equals(entry.statType)) {
@@ -398,13 +360,13 @@ public class StatSidebar {
         }
         // Totals: distance reads like the vanilla distance stats (cm -> m/km), the rest are counts.
         if (StatEntry.TYPE_TOTAL.equals(entry.statType) && StatEntry.isRatio(entry.targetId))
-            return String.format(java.util.Locale.ROOT, "%.2f", raw / 100.0);   // K/D, e.g. 3.25
+            return String.format(Locale.ROOT, "%.2f", raw / 100.0);   // K/D, e.g. 3.25
         if (StatEntry.TYPE_TOTAL.equals(entry.statType))
             return (StatEntry.TOTAL_DISTANCE.equals(entry.targetId) ? StatFormatter.DISTANCE : StatFormatter.DEFAULT)
                     .format(raw);
         // Everything else: delegate to Minecraft's own formatter for that stat, so counts,
         // distance, time and damage all render exactly like the vanilla stats screen.
-        Stat<?> stat = resolveStat(entry);
+        Stat<?> stat = resolveStat(entry.statType, entry.targetId);
         return stat != null ? stat.format(raw) : String.valueOf(raw);
     }
 
@@ -449,31 +411,35 @@ public class StatSidebar {
     }
 
     private static String trimTenths(double v) {
-        String s = String.format(java.util.Locale.ROOT, "%.1f", Math.floor(v * 10) / 10);
+        String s = String.format(Locale.ROOT, "%.1f", Math.floor(v * 10) / 10);
         return s.endsWith(".0") ? s.substring(0, s.length() - 2) : s;
     }
 
-    /** Resolve the underlying Minecraft {@link Stat} for a tracked entry (null if unresolvable). */
-    private static Stat<?> resolveStat(StatEntry entry) {
-        if (entry.targetId == null) return null;
-        Identifier loc = Identifier.tryParse(entry.targetId);
-        if (loc == null) return null;
+    /** The Minecraft {@link Stat} a stat type and target id stand for, or null if there isn't one. */
+    private static Stat<?> resolveStat(String statType, String targetId) {
+        Identifier loc = targetId != null ? Identifier.tryParse(targetId) : null;
+        if (loc == null || statType == null) return null;
         try {
-            return switch (entry.statType) {
-                case StatEntry.TYPE_BLOCK_MINED      -> BuiltInRegistries.BLOCK.getOptional(loc).map(x -> (Stat<?>) Stats.BLOCK_MINED.get(x)).orElse(null);
-                case StatEntry.TYPE_ITEM_USED        -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_USED.get(x)).orElse(null);
-                case StatEntry.TYPE_ITEM_CRAFTED     -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_CRAFTED.get(x)).orElse(null);
-                case StatEntry.TYPE_ITEM_BROKEN      -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_BROKEN.get(x)).orElse(null);
-                case StatEntry.TYPE_ITEM_PICKED_UP   -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_PICKED_UP.get(x)).orElse(null);
-                case StatEntry.TYPE_ITEM_DROPPED     -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_DROPPED.get(x)).orElse(null);
-                case StatEntry.TYPE_ENTITY_KILLED    -> BuiltInRegistries.ENTITY_TYPE.getOptional(loc).map(x -> (Stat<?>) Stats.ENTITY_KILLED.get(x)).orElse(null);
-                case StatEntry.TYPE_ENTITY_KILLED_BY -> BuiltInRegistries.ENTITY_TYPE.getOptional(loc).map(x -> (Stat<?>) Stats.ENTITY_KILLED_BY.get(x)).orElse(null);
-                case StatEntry.TYPE_CUSTOM           -> BuiltInRegistries.CUSTOM_STAT.getOptional(loc).map(x -> (Stat<?>) Stats.CUSTOM.get(x)).orElse(null);
+            return switch (statType) {
+                case StatEntry.TYPE_BLOCK_MINED      -> stat(BuiltInRegistries.BLOCK, Stats.BLOCK_MINED, loc);
+                case StatEntry.TYPE_ITEM_USED        -> stat(BuiltInRegistries.ITEM, Stats.ITEM_USED, loc);
+                case StatEntry.TYPE_ITEM_CRAFTED     -> stat(BuiltInRegistries.ITEM, Stats.ITEM_CRAFTED, loc);
+                case StatEntry.TYPE_ITEM_BROKEN      -> stat(BuiltInRegistries.ITEM, Stats.ITEM_BROKEN, loc);
+                case StatEntry.TYPE_ITEM_PICKED_UP   -> stat(BuiltInRegistries.ITEM, Stats.ITEM_PICKED_UP, loc);
+                case StatEntry.TYPE_ITEM_DROPPED     -> stat(BuiltInRegistries.ITEM, Stats.ITEM_DROPPED, loc);
+                case StatEntry.TYPE_ENTITY_KILLED    -> stat(BuiltInRegistries.ENTITY_TYPE, Stats.ENTITY_KILLED, loc);
+                case StatEntry.TYPE_ENTITY_KILLED_BY -> stat(BuiltInRegistries.ENTITY_TYPE, Stats.ENTITY_KILLED_BY, loc);
+                case StatEntry.TYPE_CUSTOM           -> stat(BuiltInRegistries.CUSTOM_STAT, Stats.CUSTOM, loc);
                 default -> null;
             };
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /** The stat of this type for the registry entry at id, or null if the registry has no such entry. */
+    private static <T> Stat<?> stat(Registry<T> registry, StatType<T> type, Identifier id) {
+        return registry.getOptional(id).<Stat<?>>map(type::get).orElse(null);
     }
 
     public static int getValueColor(StatEntry entry, int raw, NixStatsConfig cfg) {
@@ -567,8 +533,8 @@ public class StatSidebar {
         Layout l = layout(cfg, mc.font, mc, scale);
         int sw = l.w(), sh = l.h();
 
-        int x = cfg.posX < 0 ? ext.guiWidth() - sw - 4 : cfg.posX;
-        int y = cfg.posY < 0 ? 4 : cfg.posY;
+        int x = cfg.posX < 0 ? ext.guiWidth() - sw - CORNER_MARGIN : cfg.posX;
+        int y = cfg.posY < 0 ? CORNER_MARGIN : cfg.posY;
 
         // Pull the frame back on screen if any part hangs off (smaller window, bigger GUI scale,
         // more rows). Draw-time only: the saved spot is kept for when there's room again.

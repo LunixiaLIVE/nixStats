@@ -136,6 +136,11 @@ public class StatEntry {
         return path.endsWith("_time") || path.startsWith("time_");
     }
 
+    /** Whether a General stat is a distance (Walk One Cm, Fly One Cm, and so on). */
+    public static boolean isDistanceStat(String customId) {
+        return path(customId).endsWith("_one_cm");
+    }
+
     /**
      * Whether a General stat is one of the "Time Since ..." clocks. They reset on their own
      * instead of counting up, so they have no session value.

@@ -66,15 +66,8 @@ final class StatPickerPane {
     };
 
     // Stat type helpers
-    private static boolean isDistanceStat(String id) {
-        return stripNamespace(id).endsWith("_one_cm");
-    }
     private static boolean isCountStat(String id) {
-        return !StatEntry.isTimeStat(id) && !isDistanceStat(id);
-    }
-    private static String stripNamespace(String id) {
-        int colon = id.indexOf(':');
-        return colon >= 0 ? id.substring(colon + 1) : id;
+        return !StatEntry.isTimeStat(id) && !StatEntry.isDistanceStat(id);
     }
 
     /** What a text-list row is, and how it's drawn. */
@@ -108,14 +101,14 @@ final class StatPickerPane {
         BuiltInRegistries.CUSTOM_STAT.stream().forEach(rl -> {
             String id = rl.toString();
             boolean include = switch (category) {
-                case "distances" -> isDistanceStat(id);
+                case "distances" -> StatEntry.isDistanceStat(id);
                 case "time"      -> StatEntry.isTimeStat(id);
                 case "counts"    -> isCountStat(id);
                 default          -> false;
             };
             if (include) {
                 String path  = rl.getPath();
-                String label = isDistanceStat(id) ? toLabel(path.substring(0, path.length() - 7)) : toLabel(path);
+                String label = StatEntry.isDistanceStat(id) ? toLabel(path.substring(0, path.length() - 7)) : toLabel(path);
                 result.add(new Row(Kind.STAT, id, label));
             }
         });
@@ -180,8 +173,8 @@ final class StatPickerPane {
     /** The picker category an entry's targets come from. */
     private static int categoryFor(StatEntry e) {
         String key = !StatEntry.TYPE_CUSTOM.equals(e.statType) ? e.statType
-                   : isDistanceStat(e.targetId)       ? "general_distances"
-                   : StatEntry.isTimeStat(e.targetId) ? "general_time"
+                   : StatEntry.isDistanceStat(e.targetId) ? "general_distances"
+                   : StatEntry.isTimeStat(e.targetId)     ? "general_time"
                    : "general_counts";
         for (int i = 0; i < STAT_TYPES.length; i++)
             if (STAT_TYPES[i].equals(key)) return i;

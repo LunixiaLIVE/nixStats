@@ -105,8 +105,8 @@ public class PositionScreen extends Screen {
 
     /** Where the HUD sits when nothing is saved: 4px in from the top-right corner. */
     private void resetToCorner() {
-        hudX = this.width - frameW() - 4;
-        hudY = 4;
+        hudX = this.width - frameW() - StatSidebar.CORNER_MARGIN;
+        hudY = StatSidebar.CORNER_MARGIN;
     }
 
     private int frameW() {
