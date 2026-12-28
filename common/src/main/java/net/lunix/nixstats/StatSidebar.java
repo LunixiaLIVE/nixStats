@@ -23,63 +23,16 @@ import java.util.Map;
 
 public class StatSidebar {
 
-    private static final int BORDER    = 1;
-    private static final int TITLE_H   = 11;
-    private static final int ROW_H     = 16;
-    private static final int PAD_L     = 3;
-    private static final int ICON_SLOT = 12;   // icons scaled to 12x12
-    // The gap between icon and label is cfg.iconGap now; its old fixed value of 3 is the config default.
-
-    /**
-     * Total width the middle (label) column occupies, trailing gap included.
-     *
-     * When no row populates it, the column collapses to cfg.emptyLabelWidth
-     * and the trailing gap is dropped entirely. Otherwise a 4px gutter would survive
-     * even at width 0 and the column could never truly disappear.
-     */
-    private static int labelColTotalPx(NixStatsConfig cfg, int maxLabelPx, float scale) {
-        if (maxLabelPx <= 0) return Math.round(cfg.emptyLabelWidth * scale);
-        return maxLabelPx + Math.round(4 * scale);
-    }
-
-    /**
-     * Narrowest the frame may be: enough to hold its own title bar.
-     *
-     * This used to be a flat 80px, which was wider than a fully collapsed HUD, so an
-     * emptied label column made no visible difference. Sizing the floor to the title
-     * instead lets the frame shrink to whatever the content actually needs.
-     */
-    private static int minFrameWPx(NixStatsConfig cfg, Font font, float scale, float trs, int b) {
-        String title = hudTitle(cfg);
-        return 2 * b + Math.round(font.width(title) * trs) + Math.round(8 * scale);
-    }
-
-    public static int computeFrameWPx(NixStatsConfig cfg, Font font, Minecraft mc, float scale) {
-        float trs      = scale * Math.max(0.1f, cfg.textScale);
-        int b          = Math.max(1, Math.round(BORDER * scale));
-        int padLPx     = Math.round(PAD_L * scale);
-        int iconSlotPx = Math.round(ICON_SLOT * scale);
-        int iconGapPx  = Math.round(cfg.iconGap * scale);
-        int rightPadPx = Math.round(4 * scale);
-        int maxLabelPx = 0;
-        int maxValuePx = 0;
-        if (cfg.stats != null) {
-            for (StatEntry entry : cfg.stats) {
-                String lbl = StatEntry.displayLabel(entry, cfg.statNameMode);
-                maxLabelPx = Math.max(maxLabelPx, labelColPx(font, lbl, cfg, trs));
-                int raw = readStatValue(entry, mc);
-                maxValuePx = Math.max(maxValuePx, Math.round((font.width(displayValue(entry, raw, cfg.abbreviateValues)) + cfg.valuePad) * trs));
-            }
-        }
-        int col1Px = padLPx + iconSlotPx + iconGapPx + labelColTotalPx(cfg, maxLabelPx, scale);
-        int col2Px = maxValuePx + rightPadPx;
-        return Math.max(minFrameWPx(cfg, font, scale, trs, b), 2 * b + col1Px + col2Px);
-    }
-
-    public static int frameH(NixStatsConfig cfg) {
-        int n = cfg.stats != null ? cfg.stats.size() : 1;
-        return 2 * BORDER + TITLE_H + BORDER + n * ROW_H + 2;
-    }
+    // Layout, in unscaled pixels
+    private static final int BORDER     = 1;
+    private static final int TITLE_H    = 11;
+    private static final int TITLE_PAD  = 8;    // room around the title text, so the frame is never narrower than its title
+    private static final int ROW_H      = 16;
+    private static final int PAD_L      = 3;
+    private static final int ICON_SLOT  = 12;   // icons scaled to 12x12
+    private static final int LABEL_GAP  = 4;    // after the label column, when it has any labels
+    private static final int RIGHT_PAD  = 4;    // after the value column
+    private static final int BOTTOM_PAD = 2;    // under the last row
 
     private static final int COL_BORDER   = 0xFF636363;
     private static final int COL_BG       = 0xFF1E1E1E;
@@ -87,46 +40,87 @@ public class StatSidebar {
     private static final int COL_LABEL    = 0xFFCCCCCC;
     private static final int COL_VALUE    = 0xFFFFFFFF;
 
-    public static void render(GuiGraphicsExtractor g, int x, int y, float scale, NixStatsConfig cfg) {
-        Minecraft mc = Minecraft.getInstance();
-        Font font = mc.font;
-        float trs = scale * Math.max(0.1f, cfg.textScale);
-        float op  = Math.max(0f, Math.min(1f, cfg.hudOpacity));   // fades background/frame; text & icons stay opaque
+    /**
+     * Everything one draw of the frame needs, worked out once: the scaled sizes, and each
+     * row's label, value text and value color. Sizing and drawing both use it, so the frame
+     * is always exactly as big as what gets drawn in it.
+     */
+    private record Layout(float trs, int b, int th, int rh, int padLPx, int iconSlotPx, int iconGapPx,
+                          int rightPadPx, int maxLabelPx, String[] labels, String[] values, int[] colors,
+                          int w, int h) {}
 
-        int b          = Math.max(1, Math.round(BORDER * scale));
-        int th         = Math.round(TITLE_H * scale);
-        int rh         = Math.round(ROW_H * scale);
+    private static Layout layout(NixStatsConfig cfg, Font font, Minecraft mc, float scale) {
+        float trs      = scale * cfg.textScale;
+        int b          = borderPx(scale);
         int padLPx     = Math.round(PAD_L * scale);
         int iconSlotPx = Math.round(ICON_SLOT * scale);
         int iconGapPx  = Math.round(cfg.iconGap * scale);
-        int rightPadPx = Math.round(4 * scale);
-        float iconScale = (ICON_SLOT / 16f) * scale;
+        int rightPadPx = Math.round(RIGHT_PAD * scale);
 
         List<StatEntry> stats = cfg.stats;
-
-        // Pre-pass: read all values and compute column widths
+        int n = stats != null ? stats.size() : 0;
+        String[] labels = new String[n];
+        String[] values = new String[n];
+        int[] colors    = new int[n];
         int maxLabelPx = 0, maxValuePx = 0;
-        int[] rawValues = null;
-        String[] valStrs = null;
-        int[] valColors = null;
-        if (stats != null && !stats.isEmpty()) {
-            rawValues = new int[stats.size()];
-            valStrs   = new String[stats.size()];
-            valColors = new int[stats.size()];
-            for (int i = 0; i < stats.size(); i++) {
-                StatEntry e = stats.get(i);
-                rawValues[i] = readStatValue(e, mc);
-                valStrs[i]   = displayValue(e, rawValues[i], cfg.abbreviateValues);
-                valColors[i] = getValueColor(e, rawValues[i], cfg);
-                maxLabelPx = Math.max(maxLabelPx, labelColPx(font, StatEntry.displayLabel(e, cfg.statNameMode), cfg, trs));
-                maxValuePx = Math.max(maxValuePx, Math.round((font.width(valStrs[i]) + cfg.valuePad) * trs));
-            }
+        for (int i = 0; i < n; i++) {
+            StatEntry e = stats.get(i);
+            int raw   = readStatValue(e, mc);
+            labels[i] = StatEntry.displayLabel(e, cfg.statNameMode);
+            values[i] = displayValue(e, raw, cfg.abbreviateValues);
+            colors[i] = getValueColor(e, raw, cfg);
+            maxLabelPx = Math.max(maxLabelPx, labelColPx(font, labels[i], cfg, trs));
+            maxValuePx = Math.max(maxValuePx, Math.round((font.width(values[i]) + cfg.valuePad) * trs));
         }
 
         int col1Px = padLPx + iconSlotPx + iconGapPx + labelColTotalPx(cfg, maxLabelPx, scale);
         int col2Px = maxValuePx + rightPadPx;
-        int sw = Math.max(minFrameWPx(cfg, font, scale, trs, b), 2 * b + col1Px + col2Px);
-        int sh = Math.round(frameH(cfg) * scale);
+        int minW   = 2 * b + Math.round(font.width(hudTitle(cfg)) * trs) + Math.round(TITLE_PAD * scale);
+        int w      = Math.max(minW, 2 * b + col1Px + col2Px);
+        return new Layout(trs, b, titlePx(scale), rowPx(scale), padLPx, iconSlotPx, iconGapPx,
+                rightPadPx, maxLabelPx, labels, values, colors, w, frameHPx(cfg, scale));
+    }
+
+    private static int borderPx(float scale) { return Math.max(1, Math.round(BORDER * scale)); }
+    private static int titlePx(float scale)  { return Math.round(TITLE_H * scale); }
+    private static int rowPx(float scale)    { return Math.round(ROW_H * scale); }
+
+    /**
+     * Total width the middle (label) column occupies, trailing gap included. When no row has
+     * a label, the column is cfg.emptyLabelWidth wide with no trailing gap, so it can shrink
+     * away completely.
+     */
+    private static int labelColTotalPx(NixStatsConfig cfg, int maxLabelPx, float scale) {
+        if (maxLabelPx <= 0) return Math.round(cfg.emptyLabelWidth * scale);
+        return maxLabelPx + Math.round(LABEL_GAP * scale);
+    }
+
+    /** The frame's width in screen pixels at this scale. */
+    public static int computeFrameWPx(NixStatsConfig cfg, Font font, Minecraft mc, float scale) {
+        return layout(cfg, font, mc, scale).w();
+    }
+
+    /**
+     * The frame's height in screen pixels at this scale. Built from the same rounded pieces
+     * render() draws (border, title, separator, each row, bottom padding, border), so the
+     * rows always fit inside the frame.
+     */
+    public static int frameHPx(NixStatsConfig cfg, float scale) {
+        int n = cfg.stats != null ? cfg.stats.size() : 0;
+        int b = borderPx(scale);
+        return b + titlePx(scale) + b + n * rowPx(scale) + Math.round(BOTTOM_PAD * scale) + b;
+    }
+
+    public static void render(GuiGraphicsExtractor g, int x, int y, float scale, NixStatsConfig cfg) {
+        Minecraft mc = Minecraft.getInstance();
+        draw(g, mc.font, x, y, scale, cfg, layout(cfg, mc.font, mc, scale));
+    }
+
+    private static void draw(GuiGraphicsExtractor g, Font font, int x, int y, float scale, NixStatsConfig cfg, Layout l) {
+        float op = cfg.hudOpacity;   // fades background/frame; text & icons stay opaque
+        float trs = l.trs();
+        int b = l.b(), th = l.th(), rh = l.rh(), sw = l.w(), sh = l.h();
+        float iconScale = (ICON_SLOT / 16f) * scale;
 
         // Border + background
         g.fill(x, y, x + sw, y + sh, withOpacity(COL_BORDER, op));
@@ -146,10 +140,11 @@ public class StatSidebar {
         int sepY = y + b + th;
         g.fill(x + b, sepY, x + sw - b, sepY + b, withOpacity(COL_BORDER, op));
 
+        List<StatEntry> stats = cfg.stats;
         if (stats == null || stats.isEmpty()) return;
 
         int rowsTopY = sepY + b;
-        int textX    = x + b + padLPx + iconSlotPx + iconGapPx;
+        int textX    = x + b + l.padLPx() + l.iconSlotPx() + l.iconGapPx();
 
         for (int i = 0; i < stats.size(); i++) {
             StatEntry entry = stats.get(i);
@@ -160,8 +155,8 @@ public class StatSidebar {
             // Icon (col1)
             ItemStack icon = getIcon(entry);
             if (!icon.isEmpty()) {
-                int iconX = x + b + padLPx;
-                int iconY = rowY + (rh - iconSlotPx) / 2;
+                int iconX = x + b + l.padLPx();
+                int iconY = rowY + (rh - l.iconSlotPx()) / 2;
                 g.pose().pushMatrix();
                 g.pose().translate(iconX, iconY);
                 g.pose().scale(iconScale, iconScale);
@@ -172,14 +167,15 @@ public class StatSidebar {
             float textY = rowY + (rh - 8f * trs) / 2f;
 
             // Label (col1; truncation is safety only; blank under Show None)
-            String labelStr = truncate(font, StatEntry.displayLabel(entry, cfg.statNameMode), maxLabelPx, trs);
+            String labelStr = truncate(font, l.labels()[i], l.maxLabelPx(), trs);
             if (!labelStr.isEmpty())
                 renderScaledText(g, font, labelStr, textX, textY, trs, COL_LABEL);
 
             // Value (col2, right-aligned)
-            int valW  = Math.round(font.width(valStrs[i]) * trs);
-            float valX = x + sw - b - rightPadPx - valW;
-            renderScaledText(g, font, valStrs[i], valX, textY, trs, valColors[i]);
+            String val = l.values()[i];
+            int valW   = Math.round(font.width(val) * trs);
+            float valX = x + sw - b - l.rightPadPx() - valW;
+            renderScaledText(g, font, val, valX, textY, trs, l.colors()[i]);
         }
     }
 
@@ -576,8 +572,8 @@ public class StatSidebar {
         if (cfg.stats == null || cfg.stats.isEmpty()) return;
 
         float scale = cfg.scale;
-        int sw = computeFrameWPx(cfg, mc.font, mc, scale);
-        int sh = Math.round(frameH(cfg) * scale);
+        Layout l = layout(cfg, mc.font, mc, scale);
+        int sw = l.w(), sh = l.h();
 
         int x = cfg.posX < 0 ? ext.guiWidth() - sw - 4 : cfg.posX;
         int y = cfg.posY < 0 ? 4 : cfg.posY;
@@ -588,6 +584,6 @@ public class StatSidebar {
         x = Math.max(0, Math.min(ext.guiWidth()  - sw, x));
         y = Math.max(0, Math.min(ext.guiHeight() - sh, y));
 
-        StatSidebar.render(ext, x, y, scale, cfg);
+        draw(ext, mc.font, x, y, scale, cfg, l);
     }
 }

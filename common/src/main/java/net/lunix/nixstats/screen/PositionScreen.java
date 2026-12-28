@@ -116,7 +116,7 @@ public class PositionScreen extends Screen {
 
     private int frameH() {
         NixStatsConfig c = NixStatsConfig.get();
-        return Math.round(StatSidebar.frameH(c) * c.scale);
+        return StatSidebar.frameHPx(c, c.scale);
     }
 
     private boolean overFrame(double x, double y) {

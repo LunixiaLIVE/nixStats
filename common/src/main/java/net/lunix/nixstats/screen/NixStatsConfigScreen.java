@@ -405,7 +405,7 @@ public class NixStatsConfigScreen extends Screen {
         // Live preview, centred in the pane below the caption; shrunk to fit when the HUD at
         // its own scale is bigger than the pane
         int previewW = StatSidebar.computeFrameWPx(tmp, minecraft.font, minecraft, tempScale);
-        int previewH = Math.round(StatSidebar.frameH(tmp) * tempScale);
+        int previewH = StatSidebar.frameHPx(tmp, tempScale);
         int areaX = previewPaneX + 6;
         int areaY = boxTop + 20;                          // under the caption
         int areaW = sideW - 12;
