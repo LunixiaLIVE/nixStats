@@ -9,8 +9,9 @@ license = "MIT"
     modId = "nixstats"
     version = "${version}"
     displayName = "nixStats"
+    authors = "LunixiaLIVE"
     description = "Configurable stat sidebar HUD. Track phantom timer, blocks mined, entities killed, and any other Minecraft statistic."
-    displayURL = "https://github.com/LunixiaLIVE/Lunixia-Minecraft-QOL-Mods"
+    displayURL = "https://github.com/LunixiaLIVE/nixStats"
 
 [[dependencies.nixstats]]
     modId = "neoforge"

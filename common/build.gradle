@@ -5,6 +5,8 @@ plugins {
 
 architectury {
     common(rootProject.enabled_platforms.split(","))
+    // nixStats has no @ExpectPlatform methods, so skip the helper class the plugin would add to the jar
+    injectInjectables = false
 }
 
 loom {

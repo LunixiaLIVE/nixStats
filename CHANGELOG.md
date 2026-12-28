@@ -1,23 +1,23 @@
-# nixStats — Changelog
+# nixStats Changelog
 
 A configurable statistics sidebar HUD.
 Client-side only.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/); versioning per [SemVer](https://semver.org/).
 
-## [1.4.4] — Unreleased
+## [1.4.4] - Unreleased
 
 ### Added
 - Minecraft **26.4** support (Fabric + NeoForge).
 - Split config window: stat picker (left), config panel (middle), live preview (right). Clicking a stat in the picker adds it to the list.
 - Totals, summed from existing per-item stats (nothing new is counted or saved):
-  - Mined, Used, Crafted, Broken, Picked Up, Dropped — an "Add … (total)" button at the top of each Items category.
-  - Distance — top row of General: Distances.
-  - Killed By Mobs, Killed By Players, Non-Mob Deaths — top of Mobs: Killed By. The three add up to Deaths.
+  - Mined, Used, Crafted, Broken, Picked Up, Dropped: an "Add ... (total)" button at the top of each Items category.
+  - Distance: top row of General: Distances.
+  - Killed By Mobs, Killed By Players, Non-Mob Deaths: top of Mobs: Killed By. The three add up to Deaths.
 - K/D ratios on the Special page:
-  - PVE K/D = Mob Kills ÷ deaths to mobs.
-  - PVP K/D = Player Kills ÷ deaths to players.
-  - Overall K/D = all kills ÷ all Deaths.
+  - PVE K/D = Mob Kills / deaths to mobs.
+  - PVP K/D = Player Kills / deaths to players.
+  - Overall K/D = all kills / all Deaths.
   - Two decimals; with no deaths the value is the kill count.
 - Combo rows: the **+** button on a row adds more blocks/items/mobs/General stats of the same category. The value is their sum; the icon cycles through the members once a second; the label reads "first member +N".
 - Rename: the pencil button gives any row a custom name. Custom names show in every Names mode. An empty name goes back to the automatic one.
@@ -38,9 +38,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning per 
 - A death is credited to a player or mob only if they hurt you shortly before you died. Other deaths (lava, falls, traps) count in Non-Mob Deaths and Overall K/D.
 
 ### Requirements
-- **Java 25**, Minecraft 26.4.x. Client-side; Fabric also needs Fabric API. Minecraft 26.1–26.3 stay on nixStats 1.4.3.
+- **Java 25**, Minecraft 26.4.x. Client-side; Fabric also needs Fabric API. Minecraft 26.1 to 26.3 stay on nixStats 1.4.3.
 
-## [1.4.3] — 2026-09-23
+## [1.4.3] - 2026-09-23
 
 Minecraft 26.3 support, shipped as one jar for every 26.x release so far.
 
@@ -48,60 +48,60 @@ Minecraft 26.3 support, shipped as one jar for every 26.x release so far.
 - Minecraft **26.3** support.
 
 ### Changed
-- **One jar for Minecraft 26.1 through 26.3** — 26.1, 26.1.1, 26.1.2, 26.2 and 26.3 — on both Fabric and NeoForge, replacing the separate 26.1.x and 26.2.x jars. 26.3 renamed several things nixStats reads, so each of those now goes through a form that is the same on every 26.x release; you don't pick between jars any more.
+- **One jar for Minecraft 26.1 through 26.3** (26.1, 26.1.1, 26.1.2, 26.2 and 26.3) on both Fabric and NeoForge, replacing the separate 26.1.x and 26.2.x jars. 26.3 renamed several things nixStats reads, so each of those now goes through a form that is the same on every 26.x release; you don't pick between jars any more.
 - The jar is now named `_MC-26.1-3`, and the code lives on the `multi_26.1-3` branch (`multi_26.1` and `multi_26.2` are retired).
 - The stat picker's item-name tooltip is now drawn by Minecraft's standard tooltip layer. Same text; it sits on top of everything else on screen.
 
 ### Fixed
-- The keybind category in **Options → Controls** showed as the raw key `key.category.nixstats.config`; it now reads **NixStats Config**.
+- The keybind category in **Options > Controls** showed as the raw key `key.category.nixstats.config`; it now reads **NixStats Config**.
 
 ### Requirements
-- **Java 25**, Minecraft 26.1–26.3. Client-side; Fabric also needs Fabric API for your Minecraft version.
+- **Java 25**, Minecraft 26.1 to 26.3. Client-side; Fabric also needs Fabric API for your Minecraft version.
 
-## [1.4.2] — 2026-08-16
+## [1.4.2] - 2026-08-16
 
 Three-state name display, per-column width controls, and abbreviated values.
 
 ### Added
-- **Show Names / Show Abbrev / Show None** — the config screen's name button now cycles three states instead of two, and its caption always reads the mode in effect. **Show Names** draws the full label (*Stone Mined*), **Show Abbrev** keeps only the action (*Mined*), and **Show None** drops the label entirely so a row is just its icon and its number. Under Show None the same block listed under several categories is indistinguishable — that ambiguity is intended, and the icon plus the count is the point.
-- **Per-column width controls** — the single `Pad` spinner became three, and the icon gap became adjustable: **IGap** (icon → label), **LPad** (label column) and **VPad** (value column), each `0`–`20`. Columns still auto-fit their content; these tune the breathing room around it.
-- **ECol** — the width the middle column takes when *no* row populates it, `0`–`20`, default `0`. With every row shedding its name under Show None, the column now collapses completely and the icons sit against the numbers. As soon as one row keeps a label — a Phantom or advancement row — the column auto-fits that instead and ECol is ignored.
+- **Show Names / Show Abbrev / Show None**: the config screen's name button now cycles three states instead of two, and its caption always reads the mode in effect. **Show Names** draws the full label (*Stone Mined*), **Show Abbrev** keeps only the action (*Mined*), and **Show None** drops the label entirely so a row is just its icon and its number. Under Show None the same block listed under several categories is indistinguishable; that ambiguity is intended, and the icon plus the count is the point.
+- **Per-column width controls**: the single `Pad` spinner became three, and the icon gap became adjustable: **IGap** (icon to label), **LPad** (label column) and **VPad** (value column), each `0` to `20`. Columns still auto-fit their content; these tune the breathing room around it.
+- **ECol**: the width the middle column takes when *no* row populates it, `0` to `20`, default `0`. With every row shedding its name under Show None, the column now collapses completely and the icons sit against the numbers. As soon as one row keeps a label (a Phantom or advancement row), the column auto-fits that instead and ECol is ignored.
 
-- **Abbreviate values** — a `Values: Full` / `Values: Short` toggle beside the name button shortens large counts to `1.5K` / `2.3M` / `1.1B`, and the value column narrows to match. Off by default. It only applies where the number shown *is* the raw count: distances, times, the phantom clock, advancement progress and tenths-formatted damage stats all keep the format Minecraft gave them. Counts truncate rather than round, so a counter never reads higher than it is — 999,999 shows as `999.9K`, not `1M`.
+- **Abbreviate values**: a `Values: Full` / `Values: Short` toggle beside the name button shortens large counts to `1.5K` / `2.3M` / `1.1B`, and the value column narrows to match. Off by default. It only applies where the number shown *is* the raw count: distances, times, the phantom clock, advancement progress and tenths-formatted damage stats all keep the format Minecraft gave them. Counts truncate rather than round, so a counter never reads higher than it is: 999,999 shows as `999.9K`, not `1M`.
 
 ### Changed
 - The sidebar's minimum width is now sized to its **title bar** rather than a flat 80px. The old floor was wider than a fully collapsed HUD, so an emptied label column made no visible difference. A HUD whose content computes narrower than 80px will now render narrower than it did before; the title can still never clip.
-- The config screen's spinners are regrouped into a row of six sizing controls (Scale / Text / IGap / LPad / VPad / ECol) and a row of four (Sync / Warn / Crit / Opac). Same two rows as before — nothing moved vertically.
+- The config screen's spinners are regrouped into a row of six sizing controls (Scale / Text / IGap / LPad / VPad / ECol) and a row of four (Sync / Warn / Crit / Opac). Same two rows as before; nothing moved vertically.
 
 ### Notes
-- **Your existing config migrates automatically on first launch.** `colPad` seeds both `labelPad` and `valuePad`, so every HUD keeps exactly the width it had; `iconGap` takes the 3 that used to be hard-coded. 1.4.1's `hideStatNames` becomes `statNameMode` — `true` maps to `Show Abbrev`, `false` to `Show Names`. Both old keys are dropped from `nixstats.json` on the next save.
-- Display only, as before — nothing about what is tracked, read, or saved changes.
+- **Your existing config migrates automatically on first launch.** `colPad` seeds both `labelPad` and `valuePad`, so every HUD keeps exactly the width it had; `iconGap` takes the 3 that used to be hard-coded. 1.4.1's `hideStatNames` becomes `statNameMode`: `true` maps to `Show Abbrev`, `false` to `Show Names`. Both old keys are dropped from `nixstats.json` on the next save.
+- Display only, as before: nothing about what is tracked, read, or saved changes.
 
 ### Requirements
 - **Java 25**, Minecraft 26.2.x. Client-side; Fabric also needs Fabric API.
 
-## [1.4.1] — 2026-08-15
+## [1.4.1] - 2026-08-15
 
 A Names toggle that hides block/item/mob names to keep the HUD narrow.
 
 ### Added
-- **Names toggle** — a `Names: On` / `Names: Off` button in the config screen hides the block/item/mob name on each HUD row, leaving only the action (*Mined*, *Used*, *Crafted*, *Broken*, *Picked Up*, *Dropped*, *Killed*, *Killed By*). The row's icon still identifies what is being counted, and the sidebar narrows to match. Stored as `hideStatNames` (default `false`) and reflected in the config screen's live preview.
+- **Names toggle**: a `Names: On` / `Names: Off` button in the config screen hides the block/item/mob name on each HUD row, leaving only the action (*Mined*, *Used*, *Crafted*, *Broken*, *Picked Up*, *Dropped*, *Killed*, *Killed By*). The row's icon still identifies what is being counted, and the sidebar narrows to match. Stored as `hideStatNames` (default `false`) and reflected in the config screen's live preview.
 
 ### Notes
-- Display only — nothing about what is tracked, read, or saved changes, and switching the toggle back restores the full names.
+- Display only: nothing about what is tracked, read, or saved changes, and switching the toggle back restores the full names.
 - Rows whose icon cannot identify them on its own always keep their full label: General stats (they share one generic icon), advancements, and the phantom timer. Those can still set the sidebar's width.
 
 ### Requirements
 - **Java 25**, Minecraft 26.2.x. Client-side; Fabric also needs Fabric API.
 
-## [1.3.1] — 2026-07-31
+## [1.3.1] - 2026-07-31
 
 Advancement tracking, HUD show/hide, and opacity.
 
 ### Added
-- **Advancement tracking** — a grand total across all namespaces, per-namespace totals (vanilla, a datapack, or a mod), and individual advancements with live `X/Y` criteria progress (✓ when complete). Browse them in a collapsible, searchable per-namespace tree; datapack and modded advancements are included automatically.
-- **Show / Hide HUD** keybind — toggles the whole sidebar (unbound by default; persists across sessions).
-- **HUD opacity** control (0%–100%) in the config screen; text and icons stay fully opaque.
+- **Advancement tracking**: a grand total across all namespaces, per-namespace totals (vanilla, a datapack, or a mod), and individual advancements with live `X/Y` criteria progress (✓ when complete). Browse them in a collapsible, searchable per-namespace tree; datapack and modded advancements are included automatically.
+- **Show / Hide HUD** keybind: toggles the whole sidebar (unbound by default; persists across sessions).
+- **HUD opacity** control (0% to 100%) in the config screen; text and icons stay fully opaque.
 - Proper display names for the keybinds in Controls.
 
 ### Fixed
@@ -110,12 +110,12 @@ Advancement tracking, HUD show/hide, and opacity.
 ### Requirements
 - **Java 25**, Minecraft 26.2.x. Client-side; Fabric also needs Fabric API.
 
-## [1.2.4] — 2026-07-28
+## [1.2.4] - 2026-07-28
 
 Metadata and packaging polish. No gameplay changes.
 
 ### Added
-- **Website link** in the mod list (Mod Menu / NeoForge mods screen) → the mod-suite hub.
+- **Website link** in the mod list (Mod Menu / NeoForge mods screen) pointing to the mod-suite hub.
 
 ### Changed
 - Renamed the combined output jar from `-universal` to `-multi` for consistent naming.
@@ -124,7 +124,7 @@ Metadata and packaging polish. No gameplay changes.
 ### Requirements
 - **Java 25**, Minecraft 26.2.x. Client-side; Fabric also needs Fabric API.
 
-## [1.2.3] — 2026-07-01
+## [1.2.3] - 2026-07-01
 
 First multi-loader release for **Minecraft 26.x** (the 26.2.x line).
 
@@ -133,12 +133,12 @@ First multi-loader release for **Minecraft 26.x** (the 26.2.x line).
 - Minecraft **26.2** compatibility.
 
 ### Changed
-- **No Architectury API required** — nixStats is now fully standalone. Events are wired natively (Fabric API on Fabric, the NeoForge event bus on NeoForge).
+- **No Architectury API required**: nixStats is now fully standalone. Events are wired natively (Fabric API on Fabric, the NeoForge event bus on NeoForge).
 - Version pinned to the **26.2.x** line; the jar will not load on a different minor version.
 - The config screen now **scales to fit** any GUI scale (no need to lower your GUI scale).
 
 ### Removed
-- The non-functional **Font (Default/Uniform)** toggle — it never changed the font. May return if/when the uniform-font API is confirmed.
+- The non-functional **Font (Default/Uniform)** toggle; it never changed the font. May return if/when the uniform-font API is confirmed.
 
 ### Dependencies
 - **Fabric jar:** Minecraft 26.2.x, Fabric Loader >= 0.19.3, Fabric API 0.153.0+26.2
