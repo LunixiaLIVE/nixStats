@@ -49,11 +49,11 @@ final class StatPickerPane {
 
     // Internal type keys. General sub-types use "general_*" here but store "custom" in StatEntry
     private static final String[] STAT_TYPES = {
-        "phantom",
+        StatEntry.TYPE_PHANTOM,
         "general_counts", "general_distances", "general_time",
-        "block_mined", "item_used", "item_crafted",
-        "item_broken", "item_picked_up", "item_dropped",
-        "entity_killed", "entity_killed_by",
+        StatEntry.TYPE_BLOCK_MINED, StatEntry.TYPE_ITEM_USED, StatEntry.TYPE_ITEM_CRAFTED,
+        StatEntry.TYPE_ITEM_BROKEN, StatEntry.TYPE_ITEM_PICKED_UP, StatEntry.TYPE_ITEM_DROPPED,
+        StatEntry.TYPE_ENTITY_KILLED, StatEntry.TYPE_ENTITY_KILLED_BY,
         "advancement_individual"
     };
     private static final String[] CAT_LABELS = {
@@ -66,15 +66,11 @@ final class StatPickerPane {
     };
 
     // Stat type helpers
-    private static boolean isTimeStat(String id) {
-        String path = stripNamespace(id);
-        return path.endsWith("_time") || path.startsWith("time_");
-    }
     private static boolean isDistanceStat(String id) {
         return stripNamespace(id).endsWith("_one_cm");
     }
     private static boolean isCountStat(String id) {
-        return !isTimeStat(id) && !isDistanceStat(id);
+        return !StatEntry.isTimeStat(id) && !isDistanceStat(id);
     }
     private static String stripNamespace(String id) {
         int colon = id.indexOf(':');
@@ -113,7 +109,7 @@ final class StatPickerPane {
             String id = rl.toString();
             boolean include = switch (category) {
                 case "distances" -> isDistanceStat(id);
-                case "time"      -> isTimeStat(id);
+                case "time"      -> StatEntry.isTimeStat(id);
                 case "counts"    -> isCountStat(id);
                 default          -> false;
             };
@@ -183,9 +179,9 @@ final class StatPickerPane {
 
     /** The picker category an entry's targets come from. */
     private static int categoryFor(StatEntry e) {
-        String key = !"custom".equals(e.statType) ? e.statType
-                   : isDistanceStat(e.targetId) ? "general_distances"
-                   : isTimeStat(e.targetId)     ? "general_time"
+        String key = !StatEntry.TYPE_CUSTOM.equals(e.statType) ? e.statType
+                   : isDistanceStat(e.targetId)       ? "general_distances"
+                   : StatEntry.isTimeStat(e.targetId) ? "general_time"
                    : "general_counts";
         for (int i = 0; i < STAT_TYPES.length; i++)
             if (STAT_TYPES[i].equals(key)) return i;
@@ -231,10 +227,11 @@ final class StatPickerPane {
      */
     private static List<String> totalsFor(String type) {
         return switch (type) {
-            case "block_mined", "item_used", "item_crafted", "item_broken",
-                 "item_picked_up", "item_dropped" -> List.of(type);
-            case "entity_killed_by" -> List.of(StatEntry.TOTAL_KILLED_BY, StatEntry.TOTAL_KILLED_BY_PLAYERS,
-                                               StatEntry.TOTAL_OTHER_DEATHS);
+            case StatEntry.TYPE_BLOCK_MINED, StatEntry.TYPE_ITEM_USED, StatEntry.TYPE_ITEM_CRAFTED,
+                 StatEntry.TYPE_ITEM_BROKEN, StatEntry.TYPE_ITEM_PICKED_UP,
+                 StatEntry.TYPE_ITEM_DROPPED -> List.of(type);
+            case StatEntry.TYPE_ENTITY_KILLED_BY -> List.of(StatEntry.TOTAL_KILLED_BY,
+                    StatEntry.TOTAL_KILLED_BY_PLAYERS, StatEntry.TOTAL_OTHER_DEATHS);
             default -> List.of();
         };
     }
@@ -415,8 +412,8 @@ final class StatPickerPane {
 
         String type    = STAT_TYPES[categoryIdx];
         boolean isEntity  = type.startsWith("entity_");
-        boolean isBlock   = type.equals("block_mined");
-        boolean isBroken  = type.equals("item_broken");
+        boolean isBlock   = type.equals(StatEntry.TYPE_BLOCK_MINED);
+        boolean isBroken  = type.equals(StatEntry.TYPE_ITEM_BROKEN);
 
         // Crafted lists every item but spawn eggs, the same as Used, Picked Up and Dropped:
         // a server doesn't send its recipes to the client, so there's no list of craftable
@@ -562,11 +559,11 @@ final class StatPickerPane {
                         return true;
                     }
                     onPick.accept(switch (row.kind()) {
-                        case ADV_ALL -> new StatEntry("advancement_total", null, "Advancements");
+                        case ADV_ALL -> new StatEntry(StatEntry.TYPE_ADVANCEMENT_TOTAL, null, "Advancements");
                         case TOTAL   -> StatEntry.total(row.id());
-                        case NS_ALL  -> new StatEntry("advancement_total", row.id(), toLabel(row.id()));
-                        case ADV     -> new StatEntry("advancement", row.id(), row.text());
-                        case STAT    -> new StatEntry("custom", row.id(), row.text());
+                        case NS_ALL  -> new StatEntry(StatEntry.TYPE_ADVANCEMENT_TOTAL, row.id(), toLabel(row.id()));
+                        case ADV     -> new StatEntry(StatEntry.TYPE_ADVANCEMENT, row.id(), row.text());
+                        case STAT    -> new StatEntry(StatEntry.TYPE_CUSTOM, row.id(), row.text());
                         case NS      -> throw new IllegalStateException();   // handled above
                     });
                     return true;
@@ -612,7 +609,7 @@ final class StatPickerPane {
         if (id == null) return StatEntry.phantom();
 
         boolean isEntity = type.startsWith("entity_");
-        boolean isBlock  = type.equals("block_mined");
+        boolean isBlock  = type.equals(StatEntry.TYPE_BLOCK_MINED);
         String targetId, baseName;
         if (isEntity) {
             String path       = id.getPath();
@@ -632,14 +629,14 @@ final class StatPickerPane {
 
     private static String withAction(String type, String baseName) {
         return switch (type) {
-            case "block_mined"      -> baseName + " Mined";
-            case "item_used"        -> baseName + " Used";
-            case "item_crafted"     -> baseName + " Crafted";
-            case "item_broken"      -> baseName + " Broken";
-            case "item_picked_up"   -> baseName + " Picked Up";
-            case "item_dropped"     -> baseName + " Dropped";
-            case "entity_killed"    -> baseName + " Killed";
-            case "entity_killed_by" -> "Killed by " + baseName;
+            case StatEntry.TYPE_BLOCK_MINED      -> baseName + " Mined";
+            case StatEntry.TYPE_ITEM_USED        -> baseName + " Used";
+            case StatEntry.TYPE_ITEM_CRAFTED     -> baseName + " Crafted";
+            case StatEntry.TYPE_ITEM_BROKEN      -> baseName + " Broken";
+            case StatEntry.TYPE_ITEM_PICKED_UP   -> baseName + " Picked Up";
+            case StatEntry.TYPE_ITEM_DROPPED     -> baseName + " Dropped";
+            case StatEntry.TYPE_ENTITY_KILLED    -> baseName + " Killed";
+            case StatEntry.TYPE_ENTITY_KILLED_BY -> "Killed by " + baseName;
             default -> baseName;
         };
     }

@@ -239,13 +239,13 @@ public class StatSidebar {
     }
 
     public static int readStatValue(StatEntry entry, Minecraft mc) {
-        if ("phantom".equals(entry.statType)) return NixStatsClient.getLastRemaining();
+        if (StatEntry.TYPE_PHANTOM.equals(entry.statType)) return NixStatsClient.getLastRemaining();
         // Advancements: 1/0 for a single advancement (drives the check-mark color), done-count for a total.
-        if ("advancement".equals(entry.statType)) {
+        if (StatEntry.TYPE_ADVANCEMENT.equals(entry.statType)) {
             AdvancementHolder h = Advancements.byId(mc, entry.targetId);
             return Advancements.isDone(Advancements.progress(mc, h)) ? 1 : 0;
         }
-        if ("advancement_total".equals(entry.statType)) {
+        if (StatEntry.TYPE_ADVANCEMENT_TOTAL.equals(entry.statType)) {
             return Advancements.total(mc, entry.targetId)[0];
         }
         StatsCounter stats = clientStats(mc);
@@ -255,7 +255,7 @@ public class StatSidebar {
             if (!Session.ready()) return 0;     // stats haven't arrived since joining yet
             stats = Session.view(stats);
         }
-        if ("total".equals(entry.statType))
+        if (StatEntry.TYPE_TOTAL.equals(entry.statType))
             return total(stats, entry.targetId, (session ? "session:" : "") + entry.targetId);
         if (entry.targetId == null) return 0;
         if (!entry.isCombo()) return singleValue(stats, entry.statType, entry.targetId);
@@ -271,39 +271,39 @@ public class StatSidebar {
         if (loc == null) return 0;
         try {
             return switch (statType) {
-                case "block_mined" -> {
+                case StatEntry.TYPE_BLOCK_MINED -> {
                     var opt = BuiltInRegistries.BLOCK.getOptional(loc);
                     yield opt.isPresent() ? stats.getValue(Stats.BLOCK_MINED.get(opt.get())) : 0;
                 }
-                case "item_used" -> {
+                case StatEntry.TYPE_ITEM_USED -> {
                     var opt = BuiltInRegistries.ITEM.getOptional(loc);
                     yield opt.isPresent() ? stats.getValue(Stats.ITEM_USED.get(opt.get())) : 0;
                 }
-                case "item_crafted" -> {
+                case StatEntry.TYPE_ITEM_CRAFTED -> {
                     var opt = BuiltInRegistries.ITEM.getOptional(loc);
                     yield opt.isPresent() ? stats.getValue(Stats.ITEM_CRAFTED.get(opt.get())) : 0;
                 }
-                case "item_broken" -> {
+                case StatEntry.TYPE_ITEM_BROKEN -> {
                     var opt = BuiltInRegistries.ITEM.getOptional(loc);
                     yield opt.isPresent() ? stats.getValue(Stats.ITEM_BROKEN.get(opt.get())) : 0;
                 }
-                case "item_picked_up" -> {
+                case StatEntry.TYPE_ITEM_PICKED_UP -> {
                     var opt = BuiltInRegistries.ITEM.getOptional(loc);
                     yield opt.isPresent() ? stats.getValue(Stats.ITEM_PICKED_UP.get(opt.get())) : 0;
                 }
-                case "item_dropped" -> {
+                case StatEntry.TYPE_ITEM_DROPPED -> {
                     var opt = BuiltInRegistries.ITEM.getOptional(loc);
                     yield opt.isPresent() ? stats.getValue(Stats.ITEM_DROPPED.get(opt.get())) : 0;
                 }
-                case "entity_killed" -> {
+                case StatEntry.TYPE_ENTITY_KILLED -> {
                     var opt = BuiltInRegistries.ENTITY_TYPE.getOptional(loc);
                     yield opt.isPresent() ? stats.getValue(Stats.ENTITY_KILLED.get(opt.get())) : 0;
                 }
-                case "entity_killed_by" -> {
+                case StatEntry.TYPE_ENTITY_KILLED_BY -> {
                     var opt = BuiltInRegistries.ENTITY_TYPE.getOptional(loc);
                     yield opt.isPresent() ? stats.getValue(Stats.ENTITY_KILLED_BY.get(opt.get())) : 0;
                 }
-                case "custom" -> {
+                case StatEntry.TYPE_CUSTOM -> {
                     var opt = BuiltInRegistries.CUSTOM_STAT.getOptional(loc);
                     yield opt.isPresent() ? stats.getValue(Stats.CUSTOM.get(opt.get())) : 0;
                 }
@@ -384,14 +384,14 @@ public class StatSidebar {
 
     public static String formatValue(StatEntry entry, int raw) {
         // Phantom timer is the mod's own countdown; keep the mm:ss display.
-        if ("phantom".equals(entry.statType)) {
+        if (StatEntry.TYPE_PHANTOM.equals(entry.statType)) {
             if (raw <= 0) return "0:00";
             int secs = raw / 20;
             return String.format("%d:%02d", secs / 60, secs % 60);
         }
         // Individual advancement: use Minecraft's own progress text ("12/50"), a check mark when done.
         // This matches the vanilla advancements screen exactly.
-        if ("advancement".equals(entry.statType)) {
+        if (StatEntry.TYPE_ADVANCEMENT.equals(entry.statType)) {
             Minecraft mc = Minecraft.getInstance();
             AdvancementProgress p = Advancements.progress(mc, Advancements.byId(mc, entry.targetId));
             if (p == null) return "—";          // shown until the advancement has synced
@@ -404,14 +404,14 @@ public class StatSidebar {
             return "✗";                          // ✗
         }
         // Advancement total (grand or per-namespace): done/total.
-        if ("advancement_total".equals(entry.statType)) {
+        if (StatEntry.TYPE_ADVANCEMENT_TOTAL.equals(entry.statType)) {
             int[] dt = Advancements.total(Minecraft.getInstance(), entry.targetId);
             return dt[0] + "/" + dt[1];
         }
         // Totals: distance reads like the vanilla distance stats (cm -> m/km), the rest are counts.
-        if ("total".equals(entry.statType) && StatEntry.isRatio(entry.targetId))
+        if (StatEntry.TYPE_TOTAL.equals(entry.statType) && StatEntry.isRatio(entry.targetId))
             return String.format(java.util.Locale.ROOT, "%.2f", raw / 100.0);   // K/D, e.g. 3.25
-        if ("total".equals(entry.statType))
+        if (StatEntry.TYPE_TOTAL.equals(entry.statType))
             return (StatEntry.TOTAL_DISTANCE.equals(entry.targetId) ? StatFormatter.DISTANCE : StatFormatter.DEFAULT)
                     .format(raw);
         // Everything else: delegate to Minecraft's own formatter for that stat, so counts,
@@ -472,15 +472,15 @@ public class StatSidebar {
         if (loc == null) return null;
         try {
             return switch (entry.statType) {
-                case "block_mined"      -> BuiltInRegistries.BLOCK.getOptional(loc).map(x -> (Stat<?>) Stats.BLOCK_MINED.get(x)).orElse(null);
-                case "item_used"        -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_USED.get(x)).orElse(null);
-                case "item_crafted"     -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_CRAFTED.get(x)).orElse(null);
-                case "item_broken"      -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_BROKEN.get(x)).orElse(null);
-                case "item_picked_up"   -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_PICKED_UP.get(x)).orElse(null);
-                case "item_dropped"     -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_DROPPED.get(x)).orElse(null);
-                case "entity_killed"    -> BuiltInRegistries.ENTITY_TYPE.getOptional(loc).map(x -> (Stat<?>) Stats.ENTITY_KILLED.get(x)).orElse(null);
-                case "entity_killed_by" -> BuiltInRegistries.ENTITY_TYPE.getOptional(loc).map(x -> (Stat<?>) Stats.ENTITY_KILLED_BY.get(x)).orElse(null);
-                case "custom"           -> BuiltInRegistries.CUSTOM_STAT.getOptional(loc).map(x -> (Stat<?>) Stats.CUSTOM.get(x)).orElse(null);
+                case StatEntry.TYPE_BLOCK_MINED      -> BuiltInRegistries.BLOCK.getOptional(loc).map(x -> (Stat<?>) Stats.BLOCK_MINED.get(x)).orElse(null);
+                case StatEntry.TYPE_ITEM_USED        -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_USED.get(x)).orElse(null);
+                case StatEntry.TYPE_ITEM_CRAFTED     -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_CRAFTED.get(x)).orElse(null);
+                case StatEntry.TYPE_ITEM_BROKEN      -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_BROKEN.get(x)).orElse(null);
+                case StatEntry.TYPE_ITEM_PICKED_UP   -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_PICKED_UP.get(x)).orElse(null);
+                case StatEntry.TYPE_ITEM_DROPPED     -> BuiltInRegistries.ITEM.getOptional(loc).map(x -> (Stat<?>) Stats.ITEM_DROPPED.get(x)).orElse(null);
+                case StatEntry.TYPE_ENTITY_KILLED    -> BuiltInRegistries.ENTITY_TYPE.getOptional(loc).map(x -> (Stat<?>) Stats.ENTITY_KILLED.get(x)).orElse(null);
+                case StatEntry.TYPE_ENTITY_KILLED_BY -> BuiltInRegistries.ENTITY_TYPE.getOptional(loc).map(x -> (Stat<?>) Stats.ENTITY_KILLED_BY.get(x)).orElse(null);
+                case StatEntry.TYPE_CUSTOM           -> BuiltInRegistries.CUSTOM_STAT.getOptional(loc).map(x -> (Stat<?>) Stats.CUSTOM.get(x)).orElse(null);
                 default -> null;
             };
         } catch (Exception e) {
@@ -489,8 +489,8 @@ public class StatSidebar {
     }
 
     public static int getValueColor(StatEntry entry, int raw, NixStatsConfig cfg) {
-        if ("advancement".equals(entry.statType)) return raw >= 1 ? 0xFF55FF55 : COL_VALUE;
-        if (!"phantom".equals(entry.statType)) return COL_VALUE;
+        if (StatEntry.TYPE_ADVANCEMENT.equals(entry.statType)) return raw >= 1 ? 0xFF55FF55 : COL_VALUE;
+        if (!StatEntry.TYPE_PHANTOM.equals(entry.statType)) return COL_VALUE;
         float fraction = Math.min(1f, (float) raw / NixStatsClient.PHANTOM_THRESHOLD);
         if (fraction > cfg.thresholdWarning)  return cfg.colorRested;
         if (fraction > cfg.thresholdCritical) return cfg.colorWarning;
@@ -505,24 +505,24 @@ public class StatSidebar {
             String shown = targets.get((int) ((System.currentTimeMillis() / 1000) % targets.size()));
             return getIcon(new StatEntry(entry.statType, shown, entry.label));
         }
-        if ("phantom".equals(entry.statType)) return new ItemStack(Items.PHANTOM_MEMBRANE);
-        if ("total".equals(entry.statType)) return totalIcon(entry.targetId);
-        if ("advancement".equals(entry.statType)) {
+        if (StatEntry.TYPE_PHANTOM.equals(entry.statType)) return new ItemStack(Items.PHANTOM_MEMBRANE);
+        if (StatEntry.TYPE_TOTAL.equals(entry.statType)) return totalIcon(entry.targetId);
+        if (StatEntry.TYPE_ADVANCEMENT.equals(entry.statType)) {
             Minecraft mc = Minecraft.getInstance();
             AdvancementHolder h = Advancements.byId(mc, entry.targetId);
             if (h != null && h.value().display().isPresent())
                 return Advancements.icon(h.value().display().get());
             return new ItemStack(Items.PAPER);
         }
-        if ("advancement_total".equals(entry.statType)) {
+        if (StatEntry.TYPE_ADVANCEMENT_TOTAL.equals(entry.statType)) {
             if (entry.targetId == null || entry.targetId.isEmpty())
                 return new ItemStack(Items.NETHER_STAR);
             ItemStack root = Advancements.namespaceRootIcon(Minecraft.getInstance(), entry.targetId);
             return root.isEmpty() ? new ItemStack(Items.NETHER_STAR) : root;
         }
-        if ("entity_killed".equals(entry.statType) || "entity_killed_by".equals(entry.statType))
+        if (StatEntry.TYPE_ENTITY_KILLED.equals(entry.statType) || StatEntry.TYPE_ENTITY_KILLED_BY.equals(entry.statType))
             return resolveSpawnEgg(entry.targetId);
-        if ("custom".equals(entry.statType)) return new ItemStack(Items.PAPER);
+        if (StatEntry.TYPE_CUSTOM.equals(entry.statType)) return new ItemStack(Items.PAPER);
         return resolveItem(entry.targetId);
     }
 
