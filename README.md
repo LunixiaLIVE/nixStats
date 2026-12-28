@@ -62,7 +62,7 @@ Needs Java 25.
 ```bash
 git clone -b multi_26.4 https://github.com/LunixiaLIVE/nixStats.git
 cd nixStats
-./gradlew build
+sh gradlew build    # Windows: gradlew.bat build
 ```
 
 The jar is in `build/libs/` and runs on both Fabric and NeoForge.
