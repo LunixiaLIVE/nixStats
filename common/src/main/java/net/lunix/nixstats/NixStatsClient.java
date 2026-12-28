@@ -15,7 +15,7 @@ import net.minecraft.stats.Stats;
 import java.nio.file.Path;
 
 /**
- * Common (loader-agnostic) client logic for nixStats. No mod-loader API here —
+ * Common (loader-agnostic) client logic for nixStats. No mod-loader API here:
  * the Fabric and NeoForge entrypoints wire their native client events and call
  * these handlers.
  */
@@ -94,13 +94,13 @@ public final class NixStatsClient {
         int ticksSinceRest = StatSidebar.clientStats(client).getValue(Stats.CUSTOM.get(Stats.TIME_SINCE_REST));
         lastRemaining = Math.max(0, PHANTOM_THRESHOLD - ticksSinceRest);
 
-        // Ask for stats on joining (singleplayer or server), then every syncInterval seconds.
-        // Floor of 1s: a hand-edited config of 0 would otherwise request every tick.
+        // Ask for stats on joining (singleplayer or server), then every syncInterval seconds
+        // (1 to 60, kept in range by NixStatsConfig.load()).
         ClientPacketListener conn = client.getConnection();
         if (conn != null) {
             boolean joined = conn != syncConnection;
             syncConnection = conn;
-            if (joined || ++syncTick >= Math.max(1, NixStatsConfig.get().syncInterval) * 20) {
+            if (joined || ++syncTick >= NixStatsConfig.get().syncInterval * 20) {
                 syncTick = 0;
                 conn.send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.REQUEST_STATS));
             }
@@ -145,7 +145,7 @@ public final class NixStatsClient {
     }
 
     /**
-     * Register the {@code /nixstats} client command, which opens the config screen.
+     * Register the /nixstats client command, which opens the config screen.
      * Source-type agnostic so it works on both Fabric's client dispatcher and NeoForge's.
      */
     public static <S> void registerClientCommand(CommandDispatcher<S> dispatcher) {

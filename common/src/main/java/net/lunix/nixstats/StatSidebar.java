@@ -27,14 +27,14 @@ public class StatSidebar {
     private static final int TITLE_H   = 11;
     private static final int ROW_H     = 16;
     private static final int PAD_L     = 3;
-    private static final int ICON_SLOT = 12;   // icons scaled to 12×12
-    // The icon→label gap is cfg.iconGap now; its old fixed value of 3 is the config default.
+    private static final int ICON_SLOT = 12;   // icons scaled to 12x12
+    // The gap between icon and label is cfg.iconGap now; its old fixed value of 3 is the config default.
 
     /**
      * Total width the middle (label) column occupies, trailing gap included.
      *
-     * <p>When no row populates it, the column collapses to {@code cfg.emptyLabelWidth}
-     * and the trailing gap is dropped entirely — otherwise a 4px gutter would survive
+     * When no row populates it, the column collapses to cfg.emptyLabelWidth
+     * and the trailing gap is dropped entirely. Otherwise a 4px gutter would survive
      * even at width 0 and the column could never truly disappear.
      */
     private static int labelColTotalPx(NixStatsConfig cfg, int maxLabelPx, float scale) {
@@ -45,7 +45,7 @@ public class StatSidebar {
     /**
      * Narrowest the frame may be: enough to hold its own title bar.
      *
-     * <p>This used to be a flat 80px, which was wider than a fully collapsed HUD — so an
+     * This used to be a flat 80px, which was wider than a fully collapsed HUD, so an
      * emptied label column made no visible difference. Sizing the floor to the title
      * instead lets the frame shrink to whatever the content actually needs.
      */
@@ -171,12 +171,12 @@ public class StatSidebar {
 
             float textY = rowY + (rh - 8f * trs) / 2f;
 
-            // Label (col1 — truncation is safety only; blank under Show None)
+            // Label (col1; truncation is safety only; blank under Show None)
             String labelStr = truncate(font, StatEntry.displayLabel(entry, cfg.statNameMode), maxLabelPx, trs);
             if (!labelStr.isEmpty())
                 renderScaledText(g, font, labelStr, textX, textY, trs, COL_LABEL);
 
-            // Value (col2 — right-aligned)
+            // Value (col2, right-aligned)
             int valW  = Math.round(font.width(valStrs[i]) * trs);
             float valX = x + sw - b - rightPadPx - valW;
             renderScaledText(g, font, valStrs[i], valX, textY, trs, valColors[i]);
@@ -192,8 +192,8 @@ public class StatSidebar {
     }
 
     /**
-     * Width a label contributes to the label column. A blank label contributes nothing —
-     * without this, Show None would leave an empty labelPad-wide gutter propped open
+     * Width a label contributes to the label column. A blank label contributes nothing.
+     * Without this, Show None would leave an empty labelPad-wide gutter propped open
      * between the icons and the numbers.
      */
     private static int labelColPx(Font font, String label, NixStatsConfig cfg, float trs) {
@@ -212,7 +212,7 @@ public class StatSidebar {
         return t + "..";
     }
 
-    /** Scale a color's alpha channel by {@code op} (0..1), leaving RGB intact. */
+    /** Scale a color's alpha channel by op (0..1), leaving RGB intact. */
     private static int withOpacity(int argb, float op) {
         int a = Math.round(((argb >>> 24) & 0xFF) * op);
         return (a << 24) | (argb & 0xFFFFFF);
@@ -220,7 +220,7 @@ public class StatSidebar {
 
     /**
      * The sidebar title, tagged "(Session)" while the session hotkey view is on and at least
-     * one row follows it — so whoever is watching knows those numbers are this session's.
+     * one row follows it, so whoever is watching knows those numbers are this session's.
      */
     private static String hudTitle(NixStatsConfig cfg) {
         String title = cfg.sidebarTitle != null ? cfg.sidebarTitle : "nixStats";
@@ -240,7 +240,7 @@ public class StatSidebar {
 
     public static int readStatValue(StatEntry entry, Minecraft mc) {
         if ("phantom".equals(entry.statType)) return NixStatsClient.getLastRemaining();
-        // Advancements: 1/0 for a single advancement (drives the ✓ color), done-count for a total.
+        // Advancements: 1/0 for a single advancement (drives the check-mark color), done-count for a total.
         if ("advancement".equals(entry.statType)) {
             AdvancementHolder h = Advancements.byId(mc, entry.targetId);
             return Advancements.isDone(Advancements.progress(mc, h)) ? 1 : 0;
@@ -383,19 +383,19 @@ public class StatSidebar {
     }
 
     public static String formatValue(StatEntry entry, int raw) {
-        // Phantom timer is the mod's own countdown — keep the mm:ss display.
+        // Phantom timer is the mod's own countdown; keep the mm:ss display.
         if ("phantom".equals(entry.statType)) {
             if (raw <= 0) return "0:00";
             int secs = raw / 20;
             return String.format("%d:%02d", secs / 60, secs % 60);
         }
-        // Individual advancement: use Minecraft's own progress text ("12/50"), ✓ when done —
-        // matches the vanilla advancements screen exactly.
+        // Individual advancement: use Minecraft's own progress text ("12/50"), a check mark when done.
+        // This matches the vanilla advancements screen exactly.
         if ("advancement".equals(entry.statType)) {
             Minecraft mc = Minecraft.getInstance();
             AdvancementProgress p = Advancements.progress(mc, Advancements.byId(mc, entry.targetId));
-            if (p == null) return "—";          // em dash — not synced yet
-            if (p.isDone()) return "✓";         // ✓
+            if (p == null) return "—";          // shown until the advancement has synced
+            if (p.isDone()) return "✓";
             Component t = p.getProgressText();
             if (t != null) {
                 String s = t.getString();
@@ -421,10 +421,10 @@ public class StatSidebar {
     }
 
     /**
-     * Value as it should appear in the HUD — {@link #formatValue}, optionally shortened.
+     * Value as it should appear in the HUD: {@link #formatValue}, optionally shortened.
      *
-     * <p>Abbreviation only ever applies where the displayed number *is* the raw count, so
-     * distances ({@code 1.23 km}), times, the phantom clock, advancement progress and
+     * Abbreviation only ever applies where the displayed number is the raw count, so
+     * distances (1.23 km), times, the phantom clock, advancement progress and
      * tenths-formatted damage all keep the format Minecraft gave them. See
      * {@link #isPlainCount}.
      */
@@ -435,12 +435,12 @@ public class StatSidebar {
     }
 
     /**
-     * Whether {@code formatted} is just {@code raw} with grouping separators — the only
+     * Whether formatted is just raw with grouping separators, the only
      * case where shortening the raw int is truthful.
      *
-     * <p>The '.' test is what keeps damage stats honest: those use Minecraft's
-     * divide-by-ten formatter, so a raw 12345 displays as {@code 1,234.5}. Its digits
-     * match the raw value, but abbreviating the raw int would print {@code 12.3K} for a
+     * The '.' test is what keeps damage stats honest: those use Minecraft's
+     * divide-by-ten formatter, so a raw 12345 displays as 1,234.5. Its digits
+     * match the raw value, but abbreviating the raw int would print 12.3K for a
      * number that actually reads 1,234.5.
      */
     private static boolean isPlainCount(String formatted, int raw) {
@@ -449,9 +449,9 @@ public class StatSidebar {
     }
 
     /**
-     * 1,500 → {@code 1.5K}, 2,300,000 → {@code 2.3M}. Truncates rather than rounds, so a
-     * counter never reads higher than the number actually is — 999,999 shows {@code 999.9K},
-     * not {@code 1M}. Locale-independent so the decimal never becomes a comma.
+     * 1,500 becomes 1.5K, 2,300,000 becomes 2.3M. Truncates rather than rounds, so a
+     * counter never reads higher than the number actually is: 999,999 shows 999.9K,
+     * not 1M. Locale-independent so the decimal never becomes a comma.
      */
     private static String abbreviateCount(int raw) {
         if (raw < 1_000)         return Integer.toString(raw);

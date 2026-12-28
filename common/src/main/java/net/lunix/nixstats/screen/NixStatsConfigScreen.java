@@ -67,7 +67,7 @@ public class NixStatsConfigScreen extends Screen {
 
     private final Screen parent;
 
-    // Layout — set each init
+    // Layout, set each init
     private int panelX, panelW;
     private int sideW;              // each side pane's width
     private int previewPaneX;       // left edge of the preview pane
@@ -83,7 +83,7 @@ public class NixStatsConfigScreen extends Screen {
     private float uiScale = 1f;
     private int layoutW, layoutH;
 
-    // Scroll state — instance fields so they survive rebuildWidgets()
+    // Scroll state: instance fields so they survive rebuildWidgets()
     private int statsScrollOffset = 0;
     private final Scrollbar statsBar = new Scrollbar();
     private int statsScrollTop, statsScrollBottom;
@@ -109,23 +109,24 @@ public class NixStatsConfigScreen extends Screen {
     @Override
     protected void init() {
         if (!tempLoaded) {
+            // Straight copies: NixStatsConfig.load() already keeps every value in range
             NixStatsConfig cfg = NixStatsConfig.get();
-            tempTitle             = cfg.sidebarTitle != null ? cfg.sidebarTitle : "nixStats";
+            tempTitle             = cfg.sidebarTitle;
             tempScale             = cfg.scale;
-            tempTextScale         = cfg.textScale > 0 ? cfg.textScale : 1.0f;
-            tempIconGap           = Math.max(0, Math.min(20, cfg.iconGap));
-            tempLabelPad          = Math.max(0, Math.min(20, cfg.labelPad));
-            tempValuePad          = Math.max(0, Math.min(20, cfg.valuePad));
-            tempEmptyLabelWidth   = Math.max(0, Math.min(20, cfg.emptyLabelWidth));
+            tempTextScale         = cfg.textScale;
+            tempIconGap           = cfg.iconGap;
+            tempLabelPad          = cfg.labelPad;
+            tempValuePad          = cfg.valuePad;
+            tempEmptyLabelWidth   = cfg.emptyLabelWidth;
             tempAbbreviateValues  = cfg.abbreviateValues;
-            tempSyncInterval      = Math.max(1, Math.min(60, cfg.syncInterval));
+            tempSyncInterval      = cfg.syncInterval;
             tempColorRested       = cfg.colorRested;
             tempColorWarning      = cfg.colorWarning;
             tempColorCritical     = cfg.colorCritical;
             tempThresholdWarning  = cfg.thresholdWarning;
             tempThresholdCritical = cfg.thresholdCritical;
-            tempHudOpacity        = clampF(cfg.hudOpacity, 0f, 1f);
-            tempStatNameMode      = cfg.statNameMode != null ? cfg.statNameMode : StatNameMode.NAMES;
+            tempHudOpacity        = cfg.hudOpacity;
+            tempStatNameMode      = cfg.statNameMode;
             tempStats             = deepCopy(cfg.stats);
             swatchSelRested       = findSwatch(tempColorRested);
             swatchSelWarning      = findSwatch(tempColorWarning);
@@ -181,7 +182,7 @@ public class NixStatsConfigScreen extends Screen {
         int n = tempStats != null ? tempStats.size() : 0;
         statsScrollOffset = Math.max(0, Math.min(Math.max(0, n - visibleStatRows), statsScrollOffset));
 
-        // ── Widgets (fixed-position sections only; stat rows handled manually) ──
+        // Widgets (fixed-position sections only; stat rows handled manually)
 
         EditBox titleBox = new EditBox(font, innerX, titleEditY, innerW, 16,
                 Component.literal("Sidebar Title"));
@@ -192,7 +193,7 @@ public class NixStatsConfigScreen extends Screen {
         addRenderableWidget(titleBox);
 
         // Scale/Text/Pad/Sync (top) and Warning/Critical (threshold) render as custom
-        // up/down spinners — see drawSpinnerRow() / spinnerRowClick().
+        // up/down spinners; see drawSpinnerRow() / spinnerRowClick().
 
         // Name mode - left-aligned, with a blank line above for breathing room. Cycles
         // Names -> Abbrev -> None, and the caption is always the mode now in effect.
@@ -277,7 +278,7 @@ public class NixStatsConfigScreen extends Screen {
         g.fill(panelX - 1, boxTop - 1, panelX + panelW + 1, boxBottom + 1, 0xFF555555);
         g.fill(panelX, boxTop, panelX + panelW, boxBottom, 0xFF1E1E1E);
 
-        // Top settings row — the six sizing spinners (Scale / Text / IGap / LPad / VPad / ECol)
+        // Top settings row: the six sizing spinners (Scale / Text / IGap / LPad / VPad / ECol)
         drawSpinnerRow(g, 0, 6, topSpinnersY, vMouseX, vMouseY);
 
         // Phantom colors section header
@@ -295,7 +296,7 @@ public class NixStatsConfigScreen extends Screen {
             g.fill(swX, swY, swX + 12, swY + 12, rowColors[row]);
         }
 
-        // Bottom row — Sync / Warning / Critical / Opacity up-down spinners
+        // Bottom row: Sync / Warning / Critical / Opacity up-down spinners
         drawSpinnerRow(g, 6, 4, botSpinnersY, vMouseX, vMouseY);
 
         // Stats section header
@@ -305,7 +306,7 @@ public class NixStatsConfigScreen extends Screen {
         // Scroll area background
         g.fill(innerX - 2, statsScrollTop, innerX + innerW + 2, statsScrollBottom, 0xFF181818);
 
-        // Stat rows — only the visible slice, rendered as manual fake buttons
+        // Stat rows: only the visible slice, rendered as manual fake buttons
         NixStatsConfig tmp = buildTempConfig();
         if (tempStats != null && !tempStats.isEmpty()) {
             int n = tempStats.size();
@@ -320,17 +321,17 @@ public class NixStatsConfigScreen extends Screen {
                 if (entry == picker.combo())
                     g.fill(innerX - 2, rowY - 1, innerX + innerW + 2, rowY + 15, 0x5055FF55);
 
-                // ↑ fake button
+                // Move-up fake button
                 boolean upHov = vMouseX >= innerX && vMouseX < innerX + 14 && vMouseY >= rowY && vMouseY < rowY + 14;
                 g.fill(innerX, rowY, innerX + 14, rowY + 14, upHov ? 0xFF666666 : 0xFF3A3A3A);
                 drawUpArrow(g, innerX + 7, rowY + 7, i > 0 ? 0xFFFFFFFF : 0xFF555555);
 
-                // ↓ fake button
+                // Move-down fake button
                 boolean downHov = vMouseX >= innerX + 16 && vMouseX < innerX + 30 && vMouseY >= rowY && vMouseY < rowY + 14;
                 g.fill(innerX + 16, rowY, innerX + 30, rowY + 14, downHov ? 0xFF666666 : 0xFF3A3A3A);
                 drawDownArrow(g, innerX + 23, rowY + 7, i < n - 1 ? 0xFFFFFFFF : 0xFF555555);
 
-                // × fake button
+                // Remove (x) fake button
                 boolean xHov = vMouseX >= innerX + innerW - 14 && vMouseX < innerX + innerW && vMouseY >= rowY && vMouseY < rowY + 14;
                 g.fill(innerX + innerW - 14, rowY, innerX + innerW, rowY + 14, xHov ? 0xFF883333 : 0xFF3A3A3A);
                 drawX(g, innerX + innerW - 7, rowY + 7, 0xFFFF5555);
@@ -343,19 +344,19 @@ public class NixStatsConfigScreen extends Screen {
                     g.centeredText(font, Component.literal(letter), innerX + innerW - 55, rowY + 3, "H".equals(letter) ? 0xFFAAAAAA : 0xFF55FFFF);
                 }
 
-                // ✎ fake button (rename)
+                // Rename (pencil) fake button
                 boolean penHov = vMouseX >= innerX + innerW - 46 && vMouseX < innerX + innerW - 32 && vMouseY >= rowY && vMouseY < rowY + 14;
                 g.fill(innerX + innerW - 46, rowY, innerX + innerW - 32, rowY + 14, penHov ? 0xFF666633 : 0xFF3A3A3A);
                 drawPencil(g, innerX + innerW - 39, rowY + 7);
 
-                // + fake button (combine more of the same kind) — only where combining makes sense
+                // + fake button (combine more of the same kind), only where combining makes sense
                 if (StatEntry.canCombine(entry)) {
                     boolean plusHov = vMouseX >= innerX + innerW - 30 && vMouseX < innerX + innerW - 16 && vMouseY >= rowY && vMouseY < rowY + 14;
                     g.fill(innerX + innerW - 30, rowY, innerX + innerW - 16, rowY + 14, plusHov ? 0xFF336633 : 0xFF3A3A3A);
                     drawPlus(g, innerX + innerW - 23, rowY + 7, 0xFF55FF55);
                 }
 
-                // Icon (10×10 scaled from 16×16)
+                // Icon (10x10 scaled from 16x16)
                 ItemStack icon = StatSidebar.getIcon(entry);
                 int iconX = innerX + 32;
                 if (!icon.isEmpty()) {
@@ -369,7 +370,7 @@ public class NixStatsConfigScreen extends Screen {
                 // The rename box covers label and value while this row is being renamed
                 if (i == renamingIndex && renameBox != null) continue;
 
-                // Value (right-aligned, before H/T/S, ✎, + and ×)
+                // Value (right-aligned, before H/T/S, rename, + and remove)
                 int rawValue = StatSidebar.readStatValue(entry, minecraft);
                 String valStr = StatSidebar.formatValue(entry, rawValue);
                 int valColor  = StatSidebar.getValueColor(entry, rawValue, tmp);
@@ -489,7 +490,7 @@ public class NixStatsConfigScreen extends Screen {
         }
 
         if (!consumed && event.isLeftMouse()) {
-            // Stat row ↑↓ H/T/S ✎+× (manual hit-testing against visible rows)
+            // Stat row up/down, H/T/S, rename, + and remove (manual hit-testing against visible rows)
             if (tempStats != null) {
                 int n = tempStats.size();
                 for (int rel = 0; rel < visibleStatRows; rel++) {
@@ -644,7 +645,7 @@ public class NixStatsConfigScreen extends Screen {
 
     private static final String[] SPIN_LABELS = { "Scale", "Text", "IGap", "LPad", "VPad", "ECol", "Sync", "Warn", "Crit", "Opac" };
 
-    /** Draw a row of n up/down spinners starting at spinner id {@code startId}. */
+    /** Draw a row of n up/down spinners starting at spinner id startId. */
     private void drawSpinnerRow(GuiGraphicsExtractor g, int startId, int n, int rowY, int vmx, int vmy) {
         int cellW = innerW / n;
         int ctrlY = rowY + 10;
@@ -707,8 +708,8 @@ public class NixStatsConfigScreen extends Screen {
 
     private static float clampF(float v, float lo, float hi) { return Math.max(lo, Math.min(hi, v)); }
 
-    // Arrows/× drawn as pixel triangles rather than font glyphs — renders identically on every
-    // MC version and loader (some versions rasterize the ↑/↓/× glyphs oddly). Centered on (cx, cy).
+    // Arrows and the remove cross are drawn as pixels rather than font glyphs, so they look the
+    // same on every MC version and loader (some versions draw those glyphs oddly). Centered on (cx, cy).
     private static void drawUpArrow(GuiGraphicsExtractor g, int cx, int cy, int color) {
         for (int r = 0; r < 3; r++) g.fill(cx - r, cy - 1 + r, cx + r + 1, cy + r, color);
     }

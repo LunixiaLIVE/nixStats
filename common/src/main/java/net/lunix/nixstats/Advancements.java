@@ -22,12 +22,12 @@ import java.util.TreeMap;
  * Advancement reads for the sidebar and picker, covering vanilla, datapack and modded
  * advancements alike with no special-casing.
  *
- * <p>Unlike stats, which always come from the client's copy, advancements read the
+ * Unlike stats, which always come from the client's copy, advancements read the
  * integrated server in single-player: its tree holds every advancement, hidden ones included,
  * so totals count them all. On a server they come from the client's synced tree and progress,
  * which only hold what the server has made visible.
  *
- * <p>Those single-player reads come from the client thread while the server thread owns
+ * Those single-player reads come from the client thread while the server thread owns
  * the data. That's safe enough here: the server only adds to a player's progress map when
  * advancements load (world load, /reload); in play it updates entries in place.
  */
@@ -64,8 +64,8 @@ public final class Advancements {
     }
 
     /**
-     * Every advancement that has a display — i.e. the ones shown on the vanilla advancements
-     * screen. This naturally drops the hundreds of {@code minecraft:recipes/...} and hidden
+     * Every advancement that has a display, i.e. the ones shown on the vanilla advancements
+     * screen. This naturally drops the hundreds of minecraft:recipes/... and hidden
      * backing advancements, matching what a player thinks of as "advancements".
      */
     public static List<AdvancementHolder> displayable(Minecraft mc) {
@@ -106,7 +106,7 @@ public final class Advancements {
     /**
      * Done/total counts over displayable advancements. A null/blank namespace means the grand
      * total across everything; otherwise only advancements in that namespace (e.g. "minecraft",
-     * a datapack's namespace, or a mod id) are counted. Returns {@code [done, total]}.
+     * a datapack's namespace, or a mod id) are counted. Returns [done, total].
      */
     public static int[] total(Minecraft mc, String namespace) {
         AdvancementTree tree = bestTree(mc);
@@ -138,7 +138,7 @@ public final class Advancements {
     }
 
     /**
-     * Icon for a per-namespace total: that namespace's root (tab) advancement icon — the same
+     * Icon for a per-namespace total: that namespace's root (tab) advancement icon, the same
      * icon the vanilla advancements screen shows as its tab. Falls back to the first displayable
      * advancement in the namespace, then EMPTY.
      */

@@ -51,7 +51,7 @@ public final class Session {
     }
 
     /**
-     * {@code live} as seen from the session start: each value minus its snapshot value, never
+     * live as seen from the session start: each value minus its snapshot value, never
      * below 0. Anything that reads stats through it (single stats, combos, totals, K/D) gets
      * its session number without knowing about sessions. A stat missing from the snapshot
      * didn't exist yet, so it started at 0.

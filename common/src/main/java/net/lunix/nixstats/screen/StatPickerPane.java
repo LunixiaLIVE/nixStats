@@ -29,10 +29,10 @@ import java.util.function.Consumer;
  * The stat picker, as the left pane of the config screen. Cycle the categories with the
  * arrows, search, and click a stat to add it to the list on the right.
  *
- * <p>Combo mode, started from a row's "+" button: the pane locks to that row's category and
+ * Combo mode, started from a row's "+" button: the pane locks to that row's category and
  * each click adds or removes a member of the row, until Done.
  *
- * <p>The pane isn't a widget. The config screen lays it out in {@link #init}, adds the
+ * The pane isn't a widget. The config screen lays it out in {@link #init}, adds the
  * pane's buttons and search box as its own widgets, and passes on drawing, clicks and
  * scrolling. Everything is in the screen's layout coordinates.
  */
@@ -47,7 +47,7 @@ final class StatPickerPane {
     /** Narrowest the pane goes: the 9-column grid, its scrollbar, and a little padding. Wider panes get more columns. */
     static final int WIDTH = MIN_COLS * CELL_SIZE + 16;
 
-    // Internal type keys — General sub-types use "general_*" here but store "custom" in StatEntry
+    // Internal type keys. General sub-types use "general_*" here but store "custom" in StatEntry
     private static final String[] STAT_TYPES = {
         "phantom",
         "general_counts", "general_distances", "general_time",
@@ -157,9 +157,8 @@ final class StatPickerPane {
         this.rebuild = rebuild;
     }
 
-    // ── Combo mode ─────────────────────────────────────────────────────────
-
-    /** Switch to combo mode for {@code entry}: lock to its category; clicks add or remove members. */
+    // Combo mode
+    /** Switch to combo mode for entry: lock to its category; clicks add or remove members. */
     void startCombo(StatEntry entry) {
         combo        = entry;
         categoryIdx  = categoryFor(entry);
@@ -225,10 +224,9 @@ final class StatPickerPane {
         return combo != null && combo.allTargets().contains(target);
     }
 
-    // ── Categories ─────────────────────────────────────────────────────────
-
+    // Categories
     /**
-     * Totals offered at the top of a grid category, as {@code StatEntry.TOTAL_*} keys. The
+     * Totals offered at the top of a grid category, as StatEntry.TOTAL_* keys. The
      * single-stat totals share their category's key, so the category name is the total's key.
      */
     private static List<String> totalsFor(String type) {
@@ -275,7 +273,7 @@ final class StatPickerPane {
         boolean searching = !search.isEmpty();
         Map<String, List<String[]>> grouped = Advancements.groupedByNamespace(Minecraft.getInstance());
 
-        // Grand total first — a running count across every namespace.
+        // Grand total first: a running count across every namespace.
         if (!searching && !grouped.isEmpty())
             rows.add(new Row(Kind.ADV_ALL, "", "All Advancements"));
 
@@ -300,8 +298,7 @@ final class StatPickerPane {
         return rows;
     }
 
-    // ── Layout ─────────────────────────────────────────────────────────────
-
+    // Layout
     boolean contains(double mx, double my) {
         return mx >= paneX && mx < paneX + paneW && my >= paneY && my < paneY + paneH;
     }
@@ -444,8 +441,7 @@ final class StatPickerPane {
             .toList();
     }
 
-    // ── Drawing ────────────────────────────────────────────────────────────
-
+    // Drawing
     private int textRows() {
         return Math.max(1, gridH / TEXT_ROW_H);
     }
@@ -534,14 +530,13 @@ final class StatPickerPane {
         bar.draw(g, scrollOffset);
     }
 
-    /** {@code s} shortened with ".." to fit {@code maxPx}, the pane being narrower than some names. */
+    /** s shortened with ".." to fit maxPx, the pane being narrower than some names. */
     private String fit(String s, int maxPx) {
         if (font.width(s) <= maxPx) return s;
         return font.plainSubstrByWidth(s, maxPx - font.width("..")) + "..";
     }
 
-    // ── Input ──────────────────────────────────────────────────────────────
-
+    // Input
     /** A left click inside the list or grid. Returns true if it hit something. */
     boolean mouseClicked(double mx, double my) {
         int barOffset = bar.press(mx, my, scrollOffset);
@@ -610,8 +605,7 @@ final class StatPickerPane {
 
     void mouseReleased() { bar.release(); }
 
-    // ── Entries and labels ─────────────────────────────────────────────────
-
+    // Entries and labels
     private StatEntry buildEntry(Item item) {
         String type = STAT_TYPES[categoryIdx];
         Identifier id = BuiltInRegistries.ITEM.getKey(item);

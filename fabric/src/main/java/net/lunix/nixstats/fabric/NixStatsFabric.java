@@ -20,7 +20,7 @@ public class NixStatsFabric implements ClientModInitializer {
     public void onInitializeClient() {
         NixStatsClient.loadConfig(net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir());
 
-        // Keybinds — unbound by default, configurable in Controls
+        // Keybinds: unbound by default, configurable in Controls
         KeyMappingHelper.registerKeyMapping(NixStatsClient.createConfigKey());
         KeyMappingHelper.registerKeyMapping(NixStatsClient.createToggleKey());
         KeyMappingHelper.registerKeyMapping(NixStatsClient.createSessionViewKey());

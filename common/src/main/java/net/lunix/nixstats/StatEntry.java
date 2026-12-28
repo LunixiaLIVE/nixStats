@@ -173,12 +173,12 @@ public class StatEntry {
 
     /**
      * Label as it should appear in the HUD. Away from {@link StatNameMode#NAMES},
-     * item/block/mob rows shed their name — down to the action alone, or to nothing —
+     * item/block/mob rows shed their name (down to the action alone, or to nothing)
      * and lean on the icon for identity. Under NONE the same subject listed under
      * several categories becomes indistinguishable; that ambiguity is by design.
      *
-     * <p>Everything else keeps its full label in every mode: General stats all share one
-     * generic page icon, and for advancements and the phantom timer the name *is* the
+     * Everything else keeps its full label in every mode: General stats all share one
+     * generic page icon, and for advancements and the phantom timer the name is the
      * meaning, so a bare icon would say nothing.
      */
     public static String displayLabel(StatEntry entry, StatNameMode mode) {
