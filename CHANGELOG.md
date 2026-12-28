@@ -5,7 +5,7 @@ Client-side only.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/); versioning per [SemVer](https://semver.org/).
 
-## [1.4.4] - Unreleased
+## [1.4.4] - 2026-12-28
 
 ### Added
 - Minecraft **26.4** support (Fabric + NeoForge).
@@ -19,7 +19,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning per 
   - PVP K/D = Player Kills / deaths to players.
   - Overall K/D = all kills / all Deaths.
   - Two decimals; with no deaths the value is the kill count.
-- Combo rows: the **+** button on a row adds more blocks/items/mobs/General stats of the same category. The value is their sum; the icon cycles through the members once a second; the label reads "first member +N".
+- Combo rows: the **+** button on a row adds more blocks/items/mobs/General stats of the same category. The value is their sum; the icon cycles through the members once a second; the label reads "first member +N". Time stats can't be combined.
 - Rename: the pencil button gives any row a custom name. Custom names show in every Names mode. An empty name goes back to the automatic one.
 - Session mode:
   - A session starts on joining a world or server.
@@ -32,6 +32,20 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning per 
 - The "+ Add Stat" button is gone; the picker pane replaces it.
 - The config window scales to fit both width and height. The preview shrinks to fit the space it has.
 - Picker page 1 is named **Special** and holds the Phantom Timer and the K/D ratios.
+- Picker: the Crafted tab lists every item, search matches the shown name, and columns scale with the window.
+- Draggable scrollbars in the config window.
+- **Esc** in the config window works like **Cancel**.
+- Singleplayer reads stats the same way as a server.
+- Lowest Sync setting is 1 second.
+- Controls category renamed to **nixStats Config**.
+- The mod's website link now goes to the nixStats repo.
+
+### Fixed
+- The HUD stays on screen after a resize or scale change.
+- Rows no longer spill past the frame's bottom border at some scales.
+- Text with zero opacity no longer disappears in the config window.
+- An unreadable `nixstats.json` is kept as `nixstats.json.<date_time>.bad` instead of being overwritten.
+- Out-of-range config values are fixed on load.
 
 ### Notes
 - Session mode doesn't apply to the phantom timer, Time Since Death / Rest, or advancements.
