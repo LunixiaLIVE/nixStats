@@ -5,7 +5,8 @@ package net.lunix.nixstats;
  * whose caption is always the mode currently in effect.
  *
  * Only the eight item/block/entity stat types are affected; see
- * {@link StatEntry#displayLabel}. The rest keep their full label in every mode.
+ * {@link StatEntry#displayLabel}. The rest keep their full label in every mode, and a
+ * row with a custom name shows that name in every mode.
  */
 public enum StatNameMode {
 
